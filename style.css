@@ -90,3 +90,5 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .nearLabel.sel{background:#d9232e;border-color:#d9232e;color:#fff}
 .nearLabel:before,.meLabel:before{display:none}
 .meLabel{background:#1a73e8;border:none;color:#fff;font-weight:700;font-size:13px;padding:2px 7px;border-radius:6px;box-shadow:none}
+
+.locateBtn{position:absolute;right:10px;bottom:28px;z-index:600;width:44px;height:44px;border-radius:50%;background:#fff;color:#1a73e8;font-size:24px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.35);border:none}

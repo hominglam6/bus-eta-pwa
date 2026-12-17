@@ -278,7 +278,7 @@ function renderSearch() {
 }
 
 /* ---------- route detail ---------- */
-let map = null, mapMarkers = [], routeLine = null, mapCollapsed = false;
+let map = null, mapKind = null, mapMarkers = [], routeLine = null, mapCollapsed = false, meMarker = null;
 async function renderRoute() {
   const { route, bound, svc } = view;
   const info = routes.find(r => r.route === route && r.bound === bound && r.service_type === svc) || {};
@@ -340,9 +340,34 @@ async function renderRoute() {
   const selEl = el.querySelector(".tstop.sel");
   if (selEl && view.selStop && !view._scrolled) { view._scrolled = true; selEl.scrollIntoView({ block: "center" }); }
 }
+function addLocateBtn(wrapSel) {
+  const wrap = document.querySelector(wrapSel); if (!wrap) return;
+  const b = document.createElement("button");
+  b.className = "locateBtn"; b.textContent = "◎"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
+  b.onclick = () => {
+    const go = p => {
+      userPos = p;
+      if (meMarker) meMarker.remove();
+      meMarker = L.circleMarker([p.lat, p.lon], { radius: 8, color: "#fff", weight: 3,
+        fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
+        .bindTooltip("你", { permanent: true, direction: "top", interactive: false,
+          className: "meLabel", offset: [0, -10] }).openTooltip();
+      map.panTo([p.lat, p.lon], { animate: true });
+    };
+    if (userPos && mapKind === "near") return go(userPos);
+    if (!navigator.geolocation) return;
+    b.textContent = "…";
+    navigator.geolocation.getCurrentPosition(pos => {
+      b.textContent = "◎";
+      go({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+    }, () => { b.textContent = "◎"; }, { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
+  };
+  wrap.appendChild(b);
+}
 let savedZoom = null;
 function initMap(list, sel) {
-  if (map) { savedZoom = map.getZoom(); map.remove(); map = null; }
+  if (map) { if (mapKind === "route") savedZoom = map.getZoom(); map.remove(); map = null; }
+  mapKind = "route"; meMarker = null;
   map = L.map("map", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
@@ -364,6 +389,7 @@ function initMap(list, sel) {
   else if (pts.length) map.fitBounds(routeLine.getBounds());
   $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
   $("#centreBtn").onclick = () => { if (selStop) map.panTo([+selStop.lat, +selStop.long], { animate: true }); };
+  addLocateBtn(".mapWrap");
 }
 
 /* ---------- nearby + stop search ---------- */
@@ -436,7 +462,8 @@ function initNearMap() {
   const dEl = $("#nearDist");
   if (sel && dEl) dEl.textContent = `你同 ${stopCode(sel.stop) || sel.name_tc} 直線距離${fmtDist(sel.dist)}`;
   if (!window.L || !userPos) return;
-  if (map) { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
+  if (map) { if (mapKind === "near") nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
+  mapKind = "near"; meMarker = null;
   map = L.map("nearMap", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
@@ -467,6 +494,7 @@ function initNearMap() {
   if (nearMapView) map.setView(nearMapView.center, nearMapView.zoom);
   else map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
   map.on("moveend zoomend", () => { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; });
+  addLocateBtn(".mapWrap");
 }
 async function renderStopList(container, stopId) {
   if (!container || !stopId) return;
