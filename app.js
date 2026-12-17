@@ -531,7 +531,7 @@ async function renderStopList(container, stopId) {
     const j = await fetchJSON(`${API}/stop-eta/${stopId}`);
     const groups = new Map();
     for (const raw of j.data || []) {
-      const k = [raw.route, raw.dir, raw.service_type].join("|");
+      const k = [raw.route, raw.dir, raw.dest_tc].join("|");
       if (!groups.has(k)) groups.set(k, { route: raw.route, dir: raw.dir,
         svc: String(raw.service_type), dest: raw.dest_tc, items: [] });
       if (raw.eta) groups.get(k).items.push({ ts: Date.parse(raw.eta),
