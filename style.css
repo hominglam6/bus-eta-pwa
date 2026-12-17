@@ -83,3 +83,10 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 #toast{position:fixed;left:50%;bottom:140px;transform:translateX(-50%);background:#263238;color:#fff;padding:13px 22px;border-radius:8px;font-size:17px;z-index:2000;box-shadow:0 4px 14px rgba(0,0,0,.35);white-space:nowrap}
 .nameInput{width:calc(100% - 20px);margin:10px;padding:13px;font-size:19px;border:1px solid #cfd8dc;border-radius:8px}
 .sectionTitle{padding:14px 14px 4px;font-size:17px;color:#546e7a;font-weight:700}
+
+#nearMap{height:260px;z-index:0}
+.nearDist{padding:8px 12px;font-size:15px;font-weight:700;color:#37474f;background:#eceff1}
+.nearLabel{background:#fff;border:1.5px solid #5f7a89;color:#37474f;font-weight:700;font-size:12px;padding:1px 5px;border-radius:6px;box-shadow:none}
+.nearLabel.sel{background:#d9232e;border-color:#d9232e;color:#fff}
+.nearLabel:before,.meLabel:before{display:none}
+.meLabel{background:#1a73e8;border:none;color:#fff;font-weight:700;font-size:13px;padding:2px 7px;border-radius:6px;box-shadow:none}

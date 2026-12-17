@@ -367,7 +367,7 @@ function initMap(list, sel) {
 }
 
 /* ---------- nearby + stop search ---------- */
-let nearbyMode = "near", nearbyList = null, nearbySel = null, gpsError = "";
+let nearbyMode = "near", nearbyList = null, nearbySel = null, gpsError = "", userPos = null;
 let codeQ = "", nameQ = "", nameMode = false;
 function haversine(lat1, lon1, lat2, lon2) {
   const R = 6371000, p = Math.PI / 180;
@@ -394,6 +394,7 @@ function renderNearby() {
     const onPos = pos => {
       // Coordinates stay on this phone: nearest stops computed locally.
       const { latitude: lat, longitude: lon } = pos.coords;
+      userPos = { lat, lon };
       nearbyList = [...stops.values()]
         .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
         .sort((a, b) => a.dist - b.dist).slice(0, 15);
@@ -420,11 +421,46 @@ function renderNearby() {
     ? `<p class="hint">${esc(gpsError)}<br><button class="removeBtn" id="retryGps">再試定位</button></p>`
     : `<div class="chips">${nearbyList.map(s =>
         `<button data-chip="${s.stop}" class="${s.stop === nearbySel ? "active" : ""}">${esc(stopCode(s.stop) || s.name_tc)}</button>`).join("")}</div>
+       <div class="mapWrap"><div id="nearMap"></div></div>
+       <div id="nearDist" class="nearDist"></div>
        <div id="stopList"></div>`);
   bindSeg(el);
   if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; renderNearby(); }; return; }
   el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => { nearbySel = b.dataset.chip; renderNearby(); });
+  initNearMap();
   renderStopList($("#stopList"), nearbySel);
+}
+function fmtDist(m) { return m < 1000 ? `約 ${Math.round(m / 10) * 10} 米` : `約 ${(m / 1000).toFixed(1)} 公里`; }
+function initNearMap() {
+  const sel = nearbyList.find(s => s.stop === nearbySel);
+  const dEl = $("#nearDist");
+  if (sel && dEl) dEl.textContent = `你同 ${stopCode(sel.stop) || sel.name_tc} 直線距離${fmtDist(sel.dist)}`;
+  if (!window.L || !userPos) return;
+  if (map) { map.remove(); map = null; }
+  map = L.map("nearMap", { attributionControl: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  const me = [userPos.lat, userPos.lon];
+  L.circleMarker(me, { radius: 8, color: "#fff", weight: 3,
+    fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
+    .bindTooltip("你", { permanent: true, direction: "top", className: "meLabel", offset: [0, -10] }).openTooltip();
+  const pts = [me];
+  nearbyList.slice(0, 10).forEach(s => {
+    const p = [+s.lat, +s.long]; pts.push(p);
+    const isSel = s.stop === nearbySel;
+    const m = L.circleMarker(p, { radius: isSel ? 9 : 6,
+      color: isSel ? "#d9232e" : "#5f7a89", weight: 2,
+      fillColor: isSel ? "#d9232e" : "#fff", fillOpacity: 1 }).addTo(map);
+    m.bindTooltip(esc(stopCode(s.stop) || s.name_tc),
+      { permanent: true, direction: "top", className: isSel ? "nearLabel sel" : "nearLabel", offset: [0, -8] }).openTooltip();
+    m.on("click", () => { nearbySel = s.stop; renderNearby(); });
+  });
+  if (sel) {
+    const p = [+sel.lat, +sel.long];
+    if (!pts.includes(p)) pts.push(p);
+    L.polyline([me, p], { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
+  }
+  map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
 }
 async function renderStopList(container, stopId) {
   if (!container || !stopId) return;
