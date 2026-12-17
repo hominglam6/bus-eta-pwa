@@ -279,28 +279,35 @@ function renderSearch() {
 
 /* ---------- route detail ---------- */
 let map = null, mapKind = null, mapMarkers = [], routeLine = null, mapCollapsed = false, meMarker = null;
+let routeCache = {}, mapRouteKey = null, markerByStop = {};
 async function renderRoute() {
   const { route, bound, svc } = view;
   const info = routes.find(r => r.route === route && r.bound === bound && r.service_type === svc) || {};
   $("#title").textContent = `${route} 往 ${info.dest_tc || ""}`;
   const el = $("#view");
-  el.innerHTML = `<p class="hint">載入中…</p>`;
+  const rKey = `${route}|${bound}|${svc}`;
+  if (!routeCache[rKey]) el.innerHTML = `<p class="hint">載入中…</p>`;
   $("#swapBtn").onclick = () => {
     const other = routes.find(r => r.route === route && r.bound !== bound && r.service_type === svc) ||
                   routes.find(r => r.route === route && r.bound !== bound);
     if (other) go({ ...view, bound: other.bound, svc: other.service_type, selStop: null });
     else toast("呢條線只有一個方向");
   };
-  let list;
-  try {
-    const word = bound === "I" ? "inbound" : "outbound";
-    list = (await fetchJSON(`${API}/route-stop/${route}/${word}/${svc}`)).data
-      .sort((a, b) => a.seq - b.seq);
-  } catch { el.innerHTML = `<p class="hint">攞唔到路線資料，請檢查網絡再試。</p>`; return; }
+  let list = routeCache[rKey];
+  if (!list) {
+    try {
+      const word = bound === "I" ? "inbound" : "outbound";
+      list = (await fetchJSON(`${API}/route-stop/${route}/${word}/${svc}`)).data
+        .sort((a, b) => a.seq - b.seq);
+      routeCache[rKey] = list;
+    } catch { el.innerHTML = `<p class="hint">攞唔到路線資料，請檢查網絡再試。</p>`; return; }
+  }
   if (view.name !== "route") return;
   const seedRoute = seed.routes[`${route}|${bound}|${svc}`] || {};
   const codes = (seedRoute.c || "").split(","), fares = (seedRoute.f || "").split(",");
   const sel = view.selStop || (list[0] && list[0].stop);
+  const keepWrap = (map && mapKind === "route" && mapRouteKey === rKey && !mapCollapsed)
+    ? el.querySelector(".mapWrap") : null;
   el.innerHTML = `
     <div class="mapWrap" ${mapCollapsed ? "hidden" : ""}><div id="map"></div>
       <div class="mapBtns"><button id="fitBtn">顯示全條路線</button>
@@ -318,11 +325,10 @@ async function renderRoute() {
           ${isFav({ route, bound, svc, stop: s.stop }) ? "★ 已收藏" : "☆ 收藏"}</button></div>` : ""}
         </span></button></div>`;
     }).join("")}</div>`;
+  if (keepWrap) el.querySelector(".mapWrap").replaceWith(keepWrap);
   el.querySelectorAll("[data-stop]").forEach(b => b.onclick = e => {
     if (e.target.id === "favChip") return;
     view.selStop = b.dataset.stop; renderRoute();
-    setTimeout(() => { const s = stops.get(view.selStop);
-      if (map && s) map.panTo([+s.lat, +s.long], { animate: true }); }, 60);
   });
   const chip = $("#favChip");
   if (chip) chip.onclick = e => {
@@ -331,7 +337,7 @@ async function renderRoute() {
                 stopName: stopName(sel), code: stopCode(sel) });
   };
   $("#mapToggle").onclick = () => { mapCollapsed = !mapCollapsed; renderRoute(); };
-  if (!mapCollapsed && window.L) initMap(list, sel);
+  if (!mapCollapsed && window.L) initMap(list, sel, rKey);
   const poll = async () => {
     const cell = $("#selEta"); if (!cell) return;
     cell.innerHTML = etaRowsHTML(await routeEta(sel, route, bound, svc));
@@ -365,9 +371,26 @@ function addLocateBtn(wrapSel) {
   wrap.appendChild(b);
 }
 let savedZoom = null;
-function initMap(list, sel) {
+function initMap(list, sel, rKey) {
+  const selStop0 = stops.get(sel);
+  if (map && mapKind === "route" && mapRouteKey === rKey) {
+    // Same route: keep the live map, just move smoothly to the new stop.
+    for (const [stopId, m] of Object.entries(markerByStop)) {
+      const on = stopId === sel;
+      m.setStyle({ radius: on ? 9 : 5, color: on ? "#d9232e" : "#78909c",
+        fillColor: on ? "#d9232e" : "#fff" });
+      m.unbindTooltip();
+      if (on) m.bindTooltip(esc(stopLabel(stopId)),
+        { permanent: true, direction: "top", interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
+    }
+    if (selStop0) map.panTo([+selStop0.lat, +selStop0.long],
+      { animate: true, duration: 0.7, easeLinearity: 0.25 });
+    $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
+    $("#centreBtn").onclick = () => { if (selStop0) map.panTo([+selStop0.lat, +selStop0.long], { animate: true, duration: 0.7 }); };
+    return;
+  }
   if (map) { if (mapKind === "route") savedZoom = map.getZoom(); map.remove(); map = null; }
-  mapKind = "route"; meMarker = null;
+  mapKind = "route"; mapRouteKey = rKey; meMarker = null; markerByStop = {};
   map = L.map("map", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
@@ -380,8 +403,9 @@ function initMap(list, sel) {
       color: s.stop === sel ? "#d9232e" : "#78909c",
       fillColor: s.stop === sel ? "#d9232e" : "#fff", fillOpacity: 1, weight: 2 }).addTo(map);
     if (s.stop === sel) m.bindTooltip(esc(stopLabel(s.stop)),
-      { permanent: true, direction: "top", className: "stopLabel", offset: [0, -10] }).openTooltip();
+      { permanent: true, direction: "top", interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
     m.on("click", () => { view.selStop = s.stop; renderRoute(); });
+    markerByStop[s.stop] = m;
     return m;
   });
   const selStop = stops.get(sel);
