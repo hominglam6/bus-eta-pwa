@@ -443,7 +443,7 @@ function initNearMap() {
   const me = [userPos.lat, userPos.lon];
   L.circleMarker(me, { radius: 8, color: "#fff", weight: 3,
     fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
-    .bindTooltip("你", { permanent: true, direction: "top", className: "meLabel", offset: [0, -10] }).openTooltip();
+    .bindTooltip("你", { permanent: true, direction: "top", interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
   const pts = [me];
   nearbyList.slice(0, 10).forEach(s => {
     const p = [+s.lat, +s.long]; pts.push(p);
@@ -452,7 +452,11 @@ function initNearMap() {
       color: isSel ? "#d9232e" : "#5f7a89", weight: 2,
       fillColor: isSel ? "#d9232e" : "#fff", fillOpacity: 1 }).addTo(map);
     m.bindTooltip(esc(stopCode(s.stop) || s.name_tc),
-      { permanent: true, direction: "top", className: isSel ? "nearLabel sel" : "nearLabel", offset: [0, -8] }).openTooltip();
+      { permanent: true, direction: "top", interactive: false,
+        className: isSel ? "nearLabel sel" : "nearLabel", offset: [0, -8] }).openTooltip();
+    const hit = L.circleMarker(p, { radius: 20, stroke: false,
+      fillColor: "#000", fillOpacity: 0 }).addTo(map);
+    hit.on("click", () => { nearbySel = s.stop; renderNearby(); });
     m.on("click", () => { nearbySel = s.stop; renderNearby(); });
   });
   if (sel) {
