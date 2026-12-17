@@ -3,6 +3,10 @@
    GPS is used locally only; favourites/recents stay in localStorage.
    ETA/catalogue come straight from data.etabus.gov.hk. */
 const API = "https://data.etabus.gov.hk/v1/transport/kmb";
+const CTB_API = "https://rt.data.gov.hk/v2/transport/citybus";
+const NLB_API = "https://rt.data.gov.hk/v2/transport/nlb";
+const MTR_ETA = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule";
+const CO_LABEL = { MTR: "港鐵巴士", CTB: "城巴", NLB: "嶼巴" };
 const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -34,12 +38,17 @@ if (typeof module !== "undefined" && module.exports) {
 
 /* ---------- state ---------- */
 let routes = [], stops = new Map(), seed = { routes: {}, stops: {} };
+let extraRoutes = [], mtrStops = new Map(); // MTR feeder / Citybus / NLB
+const allRoutes = () => routes.concat(extraRoutes);
+const findRoute = (co, route, bound, svc) => allRoutes().find(r =>
+  (r.co || "") === (co || "") && r.route === route && r.bound === bound &&
+  String(r.service_type ?? r.svc) === String(svc));
 let favourites = JSON.parse(localStorage.getItem("favourites") || "[]");
 let recents = JSON.parse(localStorage.getItem("recents") || "[]");
 let view = { name: "home" };
 let pollFn = null, lastPoll = 0;
 
-const favKey = f => [f.route, f.bound, f.svc, f.stop].join("|");
+const favKey = f => [f.co || "", f.route, f.bound, f.svc, f.stop].join("|");
 const isFav = f => favourites.some(x => favKey(x) === favKey(f));
 function saveFavs() { localStorage.setItem("favourites", JSON.stringify(favourites)); }
 function toast(msg) {
@@ -93,6 +102,40 @@ async function loadCatalogue() {
     cacheSet("catalogue", { ts: Date.now(), routes, stops: [...stops] });
   }
   try { seed = await fetchJSON("data/stop-codes.json"); } catch { /* codes optional */ }
+  await loadExtraRoutes();
+}
+async function loadExtraRoutes() {
+  extraRoutes = []; mtrStops = new Map();
+  try {
+    const mtr = await fetchJSON("data/mtr-bus.json");
+    for (const r of mtr.routes) {
+      extraRoutes.push({ co: "MTR", route: r.route, bound: r.bound, svc: r.svc,
+        orig_tc: r.orig, dest_tc: r.dest, lineRef: r.lineRef, circ: r.circ,
+        fare: r.fare, mtrStops: r.stops });
+      for (const [id, name, lat, lon] of r.stops)
+        if (!mtrStops.has(id)) mtrStops.set(id, { stop: id, name_tc: name, lat, long: lon, co: "MTR" });
+    }
+  } catch { /* MTR seed optional */ }
+  let cached = await cacheGet("extraCatalogue");
+  if (!cached || Date.now() - cached.ts >= 24 * 3600e3) {
+    try {
+      const [ctb, nlb] = await Promise.all([
+        fetchJSON(CTB_API + "/route/CTB"), fetchJSON(NLB_API + "/route.php?action=list")]);
+      cached = { ts: Date.now(), ctb: ctb.data, nlb: nlb.routes };
+      cacheSet("extraCatalogue", cached);
+    } catch { cached = cached || null; }
+  }
+  if (cached) {
+    for (const r of cached.ctb) {
+      extraRoutes.push({ co: "CTB", route: r.route, bound: "O", svc: "1", orig_tc: r.orig_tc, dest_tc: r.dest_tc });
+      extraRoutes.push({ co: "CTB", route: r.route, bound: "I", svc: "1", orig_tc: r.dest_tc, dest_tc: r.orig_tc });
+    }
+    for (const r of cached.nlb) {
+      const [orig, dest] = r.routeName_c.split(">").map(x => x.trim());
+      extraRoutes.push({ co: "NLB", route: r.routeNo, bound: "O", svc: String(r.routeId),
+        orig_tc: orig || "", dest_tc: dest || r.routeName_c });
+    }
+  }
 }
 
 /* ---------- ETA fetching ---------- */
@@ -102,9 +145,49 @@ function toEtaItems(data, bound, svc) {
     .map(e => ({ ts: Date.parse(e.eta), scheduled: /原定|預定|Scheduled/.test(e.rmk_tc + e.rmk_en),
                  dest: e.dest_tc, route: e.route, dir: e.dir, svc: String(e.service_type) }));
 }
-async function routeEta(stopId, route, bound, svc) {
+async function routeEta(stopId, route, bound, svc, co) {
+  const now = Date.now();
+  if (co === "MTR") {
+    const info = findRoute(co, route, bound, svc);
+    const j = await mtrSchedule(route);
+    const stop = (j.busStop || []).find(x => x.busStopId === stopId);
+    const items = (stop ? stop.bus || [] : [])
+      .filter(b => !info || b.lineRef === info.lineRef)
+      .map(b => {
+        let secs = +b.arrivalTimeInSecond;
+        if (!(secs >= 0) || secs >= 108000) secs = +b.departureTimeInSecond;
+        return { ts: now + secs * 1000, scheduled: b.isScheduled === "1" };
+      }).filter(e => isFinite(e.ts));
+    return mergeEtas(items, now).slice(0, 3);
+  }
+  if (co === "CTB") {
+    const j = await fetchJSON(`${CTB_API}/eta/CTB/${stopId}/${route}`);
+    const items = (j.data || []).filter(e => e.eta && e.dir === bound)
+      .map(e => ({ ts: Date.parse(e.eta),
+        scheduled: /預定|原定|Scheduled/.test((e.rmk_tc || "") + (e.rmk_en || "")) }));
+    return mergeEtas(items, now).slice(0, 3);
+  }
+  if (co === "NLB") {
+    const j = await fetchJSON(`${NLB_API}/stop.php?action=estimatedArrivals&routeId=${svc}&stopId=${stopId}&language=zh`);
+    const items = (j.estimatedArrivals || []).filter(e => e.estimatedArrivalTime && !e.departed)
+      .map(e => ({ ts: Date.parse(e.estimatedArrivalTime.replace(" ", "T") + "+08:00"),
+        scheduled: !!e.noGPS }));
+    return mergeEtas(items, now).slice(0, 3);
+  }
   const j = await fetchJSON(`${API}/eta/${stopId}/${route}/${svc}`);
-  return mergeEtas(toEtaItems(j.data, bound, svc), Date.now()).slice(0, 3);
+  return mergeEtas(toEtaItems(j.data, bound, svc), now).slice(0, 3);
+}
+let mtrSchedCache = {};
+async function mtrSchedule(route) {
+  const c = mtrSchedCache[route];
+  if (c && Date.now() - c.ts < 4000) return c.data;
+  const r = await fetch(MTR_ETA, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ routeName: route, language: "zh" }) });
+  if (!r.ok) throw new Error("MTR ETA " + r.status);
+  const data = await r.json();
+  mtrSchedCache[route] = { ts: Date.now(), data };
+  return data;
 }
 function etaRowsHTML(items) {
   if (!items.length) return `<div class="etaRow"><span class="rmk">暫時沒有預定班次</span></div>`;
@@ -173,7 +256,7 @@ function render() {
 function favRowHTML(f) {
   return `<div class="row" data-favrow="${esc(favKey(f))}">
     <div class="routeNo">${esc(f.route)}</div>
-    <div class="dest"><span class="to">往</span> <span class="name">${esc(f.dest)}</span>
+    <div class="dest"><span class="to">往</span> <span class="name">${esc(f.dest)}${f.co ? ` - ${CO_LABEL[f.co]}` : ""}</span>
       <div class="sub">${esc(f.stopName)}${f.code ? ` (${esc(f.code)})` : ""}</div>
       <div><span class="favBtn on">★ 已收藏</span>
       <button class="removeBtn" data-remove="${esc(favKey(f))}">移除</button></div></div>
@@ -187,14 +270,14 @@ function bindFavRows(el) {
   });
   el.querySelectorAll("[data-favrow]").forEach(r => r.onclick = () => {
     const f = favourites.find(x => favKey(x) === r.dataset.favrow);
-    if (f) go({ name: "route", route: f.route, bound: f.bound, svc: f.svc, selStop: f.stop, tab: view.name, back: { name: view.name } });
+    if (f) go({ name: "route", co: f.co, route: f.route, bound: f.bound, svc: f.svc, selStop: f.stop, tab: view.name, back: { name: view.name } });
   });
 }
 async function pollFavs() {
   await Promise.all(favourites.map(async f => {
     const cell = document.querySelector(`[data-faveta="${CSS.escape(favKey(f))}"]`);
     if (!cell) return;
-    try { cell.innerHTML = bigMinsHTML(await routeEta(f.stop, f.route, f.bound, f.svc)); } catch {}
+    try { cell.innerHTML = bigMinsHTML(await routeEta(f.stop, f.route, f.bound, f.svc, f.co)); } catch {}
   }));
 }
 function renderHome() {
@@ -205,16 +288,16 @@ function renderHome() {
   else h += `<p class="hint">未有收藏。<br>去「搜尋」搵路線，或者「鄰近」睇附近車站，撳 ☆收藏 加到呢度。</p>`;
   if (recents.length) {
     h += `<div class="sectionTitle">最近搜尋</div>` + recents.map(r =>
-      `<button class="row" data-recent="${esc(r.route)}|${r.bound}|${r.svc}">
+      `<button class="row" data-recent="${esc(r.co || "")}|${esc(r.route)}|${r.bound}|${r.svc}">
         <div class="routeNo">${esc(r.route)}</div>
-        <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest)}</span></div>
+        <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest)}${r.co ? ` - ${CO_LABEL[r.co]}` : ""}</span></div>
         <span class="chev">›</span></button>`).join("");
   }
   el.innerHTML = h;
   bindFavRows(el);
   el.querySelectorAll("[data-recent]").forEach(b => b.onclick = () => {
-    const [route, bound, svc] = b.dataset.recent.split("|");
-    go({ name: "route", route, bound, svc, tab: "home", back: { name: "home" } });
+    const [co, route, bound, svc] = b.dataset.recent.split("|");
+    go({ name: "route", co: co || undefined, route, bound, svc, tab: "home", back: { name: "home" } });
   });
   if (favourites.length) setPoll(pollFavs);
 }
@@ -231,30 +314,31 @@ function renderFav() {
 let searchQ = "";
 function routeResults(q) {
   if (!q) return [];
-  return routes.filter(r => r.route.startsWith(q))
+  return allRoutes().filter(r => r.route.startsWith(q))
     .sort((a, b) => (a.route === q ? 0 : 1) - (b.route === q ? 0 : 1) ||
       a.route.localeCompare(b.route, "en", { numeric: true }) ||
-      a.service_type - b.service_type ||
+      String(a.service_type ?? a.svc).localeCompare(String(b.service_type ?? b.svc), "en", { numeric: true }) ||
       a.bound.localeCompare(b.bound)).slice(0, 60);
 }
 function renderSearch() {
   $("#title").textContent = "搜尋";
   const el = $("#view");
   const results = routeResults(searchQ);
-  const nextChars = new Set(routes.filter(r => r.route.startsWith(searchQ) && r.route.length > searchQ.length)
+  const nextChars = new Set(allRoutes().filter(r => r.route.startsWith(searchQ) && r.route.length > searchQ.length)
     .map(r => r.route[searchQ.length]));
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")
-    .filter(c => routes.some(r => r.route.includes(c)))
+    .filter(c => allRoutes().some(r => r.route.includes(c)))
     .sort((a, b) => (nextChars.has(b) ? 1 : 0) - (nextChars.has(a) ? 1 : 0));
   const keyBtn = c => `<button data-key="${c}" ${nextChars.has(c) ? "" : "disabled"}>${c}</button>`;
   el.innerHTML = `
     <div class="searchBox">${searchQ ? esc(searchQ) : `<span class="ph">輸入路線，例如 259D</span>`}
       ${searchQ ? `<button class="clear" id="clearQ">✕</button>` : ""}</div>
     <div id="results">${results.map(r => `
-      <button class="row" data-route="${esc(r.route)}|${r.bound}|${r.service_type}">
+      <button class="row" data-route="${esc(r.co || "")}|${esc(r.route)}|${r.bound}|${r.service_type ?? r.svc}">
         <div class="routeNo">${esc(r.route)}</div>
-        <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest_tc)}</span>
-        ${r.service_type !== "1" ? `<div class="sub">由${esc(r.orig_tc)}開出</div>` : ""}</div>
+        <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest_tc)}${r.co ? ` - ${CO_LABEL[r.co]}` : ""}</span>
+        ${r.co ? `<div class="sub">${CO_LABEL[r.co]}（資料由DATA.GOV.HK提供）</div>`
+          : r.service_type !== "1" ? `<div class="sub">由${esc(r.orig_tc)}開出</div>` : ""}</div>
         <span class="chev">›</span></button>`).join("") ||
       (searchQ ? `<p class="hint">無呢條路線</p>` : `<p class="hint">用下面鍵盤打路線號碼</p>`)}</div>
     <div class="keypadWrap"><div class="keypad">
@@ -268,44 +352,76 @@ function renderSearch() {
   $("#clearQ2").onclick = clear;
   $("#backQ").onclick = () => { searchQ = searchQ.slice(0, -1); renderSearch(); };
   el.querySelectorAll("[data-route]").forEach(b => b.onclick = () => {
-    const [route, bound, svc] = b.dataset.route.split("|");
-    const r = routes.find(x => x.route === route && x.bound === bound && x.service_type === svc);
-    recents = [{ route, bound, svc, dest: r.dest_tc },
-      ...recents.filter(x => !(x.route === route && x.bound === bound && x.svc === svc))].slice(0, 8);
+    const [co, route, bound, svc] = b.dataset.route.split("|");
+    const r = findRoute(co || undefined, route, bound, svc);
+    recents = [{ co: co || undefined, route, bound, svc, dest: r.dest_tc },
+      ...recents.filter(x => !((x.co || "") === co && x.route === route && x.bound === bound && x.svc === svc))].slice(0, 8);
     localStorage.setItem("recents", JSON.stringify(recents));
-    go({ name: "route", route, bound, svc, tab: "search", back: { name: "search" } });
+    go({ name: "route", co: co || undefined, route, bound, svc, tab: "search", back: { name: "search" } });
   });
 }
 
 /* ---------- route detail ---------- */
 let map = null, mapKind = null, mapMarkers = [], routeLine = null, mapCollapsed = false, meMarker = null;
 let routeCache = {}, mapRouteKey = null, markerByStop = {};
+let ctbStopCache = {};
+async function routeStopList(co, route, bound, svc, info) {
+  if (co === "MTR")
+    return (info.mtrStops || []).map(([stop, name, lat, lon]) =>
+      ({ stop, name, lat, long: lon, fare: info.fare }));
+  if (co === "CTB") {
+    const word = bound === "I" ? "inbound" : "outbound";
+    const rs = (await fetchJSON(`${CTB_API}/route-stop/CTB/${route}/${word}`)).data
+      .sort((a, b) => a.seq - b.seq);
+    return Promise.all(rs.map(async x => {
+      if (!ctbStopCache[x.stop]) {
+        try { ctbStopCache[x.stop] = (await fetchJSON(`${CTB_API}/stop/${x.stop}`)).data; }
+        catch { ctbStopCache[x.stop] = { stop: x.stop, name_tc: x.stop }; }
+      }
+      const st = ctbStopCache[x.stop];
+      return { stop: x.stop, name: st.name_tc, lat: +st.lat, long: +st.long };
+    }));
+  }
+  if (co === "NLB") {
+    const j = await fetchJSON(`${NLB_API}/stop.php?action=list&routeId=${svc}`);
+    return (j.stops || []).map(x => ({ stop: String(x.stopId), name: x.stopName_c,
+      lat: +x.latitude, long: +x.longitude, fare: x.fare }));
+  }
+  const word = bound === "I" ? "inbound" : "outbound";
+  const list = (await fetchJSON(`${API}/route-stop/${route}/${word}/${svc}`)).data
+    .sort((a, b) => a.seq - b.seq);
+  const seedRoute = seed.routes[`${route}|${bound}|${svc}`] || {};
+  const codes = (seedRoute.c || "").split(","), fares = (seedRoute.f || "").split(",");
+  return list.map((x, i) => {
+    const st = stops.get(x.stop) || {};
+    return { stop: x.stop, name: stopName(x.stop), lat: +st.lat, long: +st.long,
+             code: codes[i] || stopCode(x.stop), fare: fares[i] };
+  });
+}
 async function renderRoute() {
-  const { route, bound, svc } = view;
-  const info = routes.find(r => r.route === route && r.bound === bound && r.service_type === svc) || {};
+  const { co, route, bound, svc } = view;
+  const info = findRoute(co, route, bound, svc) || {};
   $("#title").textContent = `${route} 往 ${info.dest_tc || ""}`;
   const el = $("#view");
-  const rKey = `${route}|${bound}|${svc}`;
+  const rKey = `${co || ""}|${route}|${bound}|${svc}`;
   if (!routeCache[rKey]) el.innerHTML = `<p class="hint">載入中…</p>`;
   $("#swapBtn").onclick = () => {
-    const other = routes.find(r => r.route === route && r.bound !== bound && r.service_type === svc) ||
-                  routes.find(r => r.route === route && r.bound !== bound);
-    if (other) go({ ...view, bound: other.bound, svc: other.service_type, selStop: null });
+    const same = allRoutes().filter(r => (r.co || "") === (co || "") && r.route === route);
+    const other = same.find(r => r.bound !== bound && String(r.service_type ?? r.svc) === String(svc)) ||
+      same.find(r => r.orig_tc === info.dest_tc && r.dest_tc === info.orig_tc) ||
+      same.find(r => r.bound !== bound);
+    if (other) go({ ...view, bound: other.bound, svc: other.service_type ?? other.svc, selStop: null });
     else toast("呢條線只有一個方向");
   };
   let list = routeCache[rKey];
   if (!list) {
-    try {
-      const word = bound === "I" ? "inbound" : "outbound";
-      list = (await fetchJSON(`${API}/route-stop/${route}/${word}/${svc}`)).data
-        .sort((a, b) => a.seq - b.seq);
-      routeCache[rKey] = list;
-    } catch { el.innerHTML = `<p class="hint">攞唔到路線資料，請檢查網絡再試。</p>`; return; }
+    try { list = await routeStopList(co, route, bound, svc, info); routeCache[rKey] = list; }
+    catch { el.innerHTML = `<p class="hint">攞唔到路線資料，請檢查網絡再試。</p>`; return; }
   }
   if (view.name !== "route") return;
-  const seedRoute = seed.routes[`${route}|${bound}|${svc}`] || {};
-  const codes = (seedRoute.c || "").split(","), fares = (seedRoute.f || "").split(",");
-  const sel = view.selStop || (list[0] && list[0].stop);
+  if (!list.length) { el.innerHTML = `<p class="hint">呢個方向暫時無車站資料。</p>`; return; }
+  const sel = view.selStop || list[0].stop;
+  const selItem = list.find(x => x.stop === sel) || list[0];
   const keepWrap = (map && mapKind === "route" && mapRouteKey === rKey && !mapCollapsed)
     ? el.querySelector(".mapWrap") : null;
   el.innerHTML = `
@@ -315,14 +431,14 @@ async function renderRoute() {
     <div style="text-align:right;padding:6px 10px 0">
       <button id="mapToggle" style="color:#546e7a;font-weight:700">${mapCollapsed ? "顯示地圖" : "收起地圖"}</button></div>
     <div class="timeline">${list.map((s, i) => {
-      const code = codes[i] || stopCode(s.stop), fare = fares[i];
+      const fav = { co, route, bound, svc, stop: s.stop };
       return `<div><button class="tstop ${s.stop === sel ? "sel" : ""}" data-stop="${s.stop}">
         <span class="dotCol"><span class="dot"></span>${i < list.length - 1 ? `<span class="line"></span>` : ""}</span>
-        <span class="tmain"><span class="tname">${i + 1}. ${esc(stopName(s.stop))}${code ? ` <span class="code">(${esc(code)})</span>` : ""}</span>
-        ${fare && fare !== "0" ? `<div class="fare">車資: $${esc(fare)}</div>` : ""}
+        <span class="tmain"><span class="tname">${i + 1}. ${esc(s.name)}${s.code ? ` <span class="code">(${esc(s.code)})</span>` : ""}</span>
+        ${s.fare && s.fare !== "0" && s.fare !== "0.0" ? `<div class="fare">車資: $${esc(s.fare)}</div>` : ""}
         ${s.stop === sel ? `<div class="etaFlex"><div class="etaRows" id="selEta"><div class="etaRow"><span class="rmk">載入中…</span></div></div>
-          <button class="favChip ${isFav({ route, bound, svc, stop: s.stop }) ? "on" : ""}" id="favChip">
-          ${isFav({ route, bound, svc, stop: s.stop }) ? "★ 已收藏" : "☆ 收藏"}</button></div>` : ""}
+          <button class="favChip ${isFav(fav) ? "on" : ""}" id="favChip">
+          ${isFav(fav) ? "★ 已收藏" : "☆ 收藏"}</button></div>` : ""}
         </span></button></div>`;
     }).join("")}</div>`;
   if (keepWrap) el.querySelector(".mapWrap").replaceWith(keepWrap);
@@ -333,8 +449,8 @@ async function renderRoute() {
   const chip = $("#favChip");
   if (chip) chip.onclick = e => {
     e.stopPropagation();
-    toggleFav({ route, bound, svc, stop: sel, dest: info.dest_tc,
-                stopName: stopName(sel), code: stopCode(sel) });
+    toggleFav({ co, route, bound, svc, stop: sel, dest: info.dest_tc,
+                stopName: selItem.name, code: selItem.code || "" });
   };
   $("#mapToggle").onclick = () => {
     mapCollapsed = !mapCollapsed;
@@ -344,7 +460,7 @@ async function renderRoute() {
   if (!mapCollapsed && window.L) initMap(list, sel, rKey);
   const poll = async () => {
     const cell = $("#selEta"); if (!cell) return;
-    cell.innerHTML = etaRowsHTML(await routeEta(sel, route, bound, svc));
+    cell.innerHTML = etaRowsHTML(await routeEta(sel, route, bound, svc, co));
   };
   setPoll(poll);
   const selEl = el.querySelector(".tstop.sel");
@@ -376,7 +492,9 @@ function addLocateBtn(wrapSel) {
 }
 let savedZoom = null;
 function initMap(list, sel, rKey) {
-  const selStop0 = stops.get(sel);
+  const byStop = Object.fromEntries(list.map(s => [s.stop, s]));
+  const selItem = byStop[sel];
+  const label = s => s.name + (s.code ? ` (${s.code})` : "");
   if (map && mapKind === "route" && mapRouteKey === rKey && document.contains(map.getContainer())) {
     // Same route: keep the live map, just move smoothly to the new stop.
     for (const [stopId, m] of Object.entries(markerByStop)) {
@@ -384,13 +502,13 @@ function initMap(list, sel, rKey) {
       m.setStyle({ radius: on ? 9 : 5, color: on ? "#d9232e" : "#78909c",
         fillColor: on ? "#d9232e" : "#fff" });
       m.unbindTooltip();
-      if (on) m.bindTooltip(esc(stopLabel(stopId)),
+      if (on && byStop[stopId]) m.bindTooltip(esc(label(byStop[stopId])),
         { permanent: true, direction: "top", interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
     }
-    if (selStop0) map.panTo([+selStop0.lat, +selStop0.long],
+    if (selItem && isFinite(selItem.lat)) map.panTo([selItem.lat, selItem.long],
       { animate: true, duration: 0.7, easeLinearity: 0.25 });
     $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
-    $("#centreBtn").onclick = () => { if (selStop0) map.panTo([+selStop0.lat, +selStop0.long], { animate: true, duration: 0.7 }); };
+    $("#centreBtn").onclick = () => { if (selItem) map.panTo([selItem.lat, selItem.long], { animate: true, duration: 0.7 }); };
     return;
   }
   if (map) { if (mapKind === "route") savedZoom = map.getZoom(); map.remove(); map = null; }
@@ -398,25 +516,24 @@ function initMap(list, sel, rKey) {
   map = L.map("map", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
-  const pts = list.map(s => stops.get(s.stop)).filter(Boolean).map(s => [+s.lat, +s.long]);
+  const pts = list.filter(s => isFinite(s.lat) && isFinite(s.long)).map(s => [s.lat, s.long]);
   routeLine = L.polyline(pts, { color: "#d9232e", weight: 4 }).addTo(map);
   mapMarkers = list.map(s => {
-    const st = stops.get(s.stop); if (!st) return null;
-    const m = L.circleMarker([+st.lat, +st.long], {
+    if (!isFinite(s.lat)) return null;
+    const m = L.circleMarker([s.lat, s.long], {
       radius: s.stop === sel ? 9 : 5,
       color: s.stop === sel ? "#d9232e" : "#78909c",
       fillColor: s.stop === sel ? "#d9232e" : "#fff", fillOpacity: 1, weight: 2 }).addTo(map);
-    if (s.stop === sel) m.bindTooltip(esc(stopLabel(s.stop)),
+    if (s.stop === sel) m.bindTooltip(esc(label(s)),
       { permanent: true, direction: "top", interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
     m.on("click", () => { view.selStop = s.stop; renderRoute(); });
     markerByStop[s.stop] = m;
     return m;
   });
-  const selStop = stops.get(sel);
-  if (selStop) map.setView([+selStop.lat, +selStop.long], savedZoom || 17);
+  if (selItem && isFinite(selItem.lat)) map.setView([selItem.lat, selItem.long], savedZoom || 17);
   else if (pts.length) map.fitBounds(routeLine.getBounds());
   $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
-  $("#centreBtn").onclick = () => { if (selStop) map.panTo([+selStop.lat, +selStop.long], { animate: true }); };
+  $("#centreBtn").onclick = () => { if (selItem) map.panTo([selItem.lat, selItem.long], { animate: true }); };
   addLocateBtn(".mapWrap");
 }
 
@@ -449,7 +566,7 @@ function renderNearby() {
       // Coordinates stay on this phone: nearest stops computed locally.
       const { latitude: lat, longitude: lon } = pos.coords;
       userPos = { lat, lon };
-      nearbyList = [...stops.values()]
+      nearbyList = [...stops.values(), ...mtrStops.values()]
         .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
         .sort((a, b) => a.dist - b.dist).slice(0, 15);
       nearbySel = nearbyList[0] && nearbyList[0].stop;
@@ -526,6 +643,7 @@ function initNearMap() {
 }
 async function renderStopList(container, stopId) {
   if (!container || !stopId) return;
+  if (mtrStops.has(stopId) && !stops.has(stopId)) return renderMtrStopList(container, stopId);
   container.innerHTML = `<div class="stopBar">${esc(stopLabel(stopId))}</div><p class="hint">載入中…</p>`;
   const poll = async () => {
     const j = await fetchJSON(`${API}/stop-eta/${stopId}`);
@@ -558,6 +676,37 @@ async function renderStopList(container, stopId) {
       const g = rows[i];
       go({ name: "route", route: g.route, bound: g.dir, svc: g.svc, selStop: stopId,
            tab: "nearby", back: { name: "nearby" } });
+    });
+  };
+  setPoll(poll);
+}
+async function renderMtrStopList(container, stopId) {
+  const name = mtrStops.get(stopId).name_tc;
+  container.innerHTML = `<div class="stopBar">${esc(name)}</div><p class="hint">載入中…</p>`;
+  const serving = extraRoutes.filter(r => r.co === "MTR" &&
+    r.mtrStops.some(x => x[0] === stopId));
+  const poll = async () => {
+    const rows = await Promise.all(serving.map(async r => ({
+      r, items: await routeEta(stopId, r.route, r.bound, r.svc, "MTR").catch(() => []) })));
+    rows.sort((a, b) => (a.items[0]?.ts ?? 1e15) - (b.items[0]?.ts ?? 1e15) ||
+      a.r.route.localeCompare(b.r.route, "en", { numeric: true }));
+    container.innerHTML = `<div class="stopBar">${esc(name)}</div>` +
+      (rows.length ? rows.map(({ r, items }) => {
+        const f = { co: "MTR", route: r.route, bound: r.bound, svc: r.svc, stop: stopId,
+                    dest: r.dest_tc, stopName: name, code: "" };
+        return `<div class="row ${items.length ? "" : "grey"}">
+          <div class="routeNo">${esc(r.route)}</div>
+          <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest_tc)} - 港鐵巴士</span>
+            <div><button class="favBtn ${isFav(f) ? "on" : ""}" data-fav='${esc(JSON.stringify(f))}'>
+              ${isFav(f) ? "★ 已收藏" : "☆ 收藏"}</button></div></div>
+          ${bigMinsHTML(items)}</div>`;
+      }).join("") : `<p class="hint">暫時沒有班次資料</p>`);
+    container.querySelectorAll("[data-fav]").forEach(b => b.onclick = () => toggleFav(JSON.parse(b.dataset.fav)));
+    container.querySelectorAll(".row").forEach((row, i) => row.onclick = e => {
+      if (e.target.closest("[data-fav]")) return;
+      const r = rows[i].r;
+      go({ name: "route", co: "MTR", route: r.route, bound: r.bound, svc: r.svc,
+           selStop: stopId, tab: "nearby", back: { name: "nearby" } });
     });
   };
   setPoll(poll);

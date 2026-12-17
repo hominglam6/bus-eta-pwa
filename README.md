@@ -1,6 +1,6 @@
 # 無廣告巴士到站（PWA 版）
 
-九巴／龍運到站時間，無廣告、無遊戲、無推廣。成個程式喺手機瀏覽器本地行，**無後端伺服器**。
+九巴／龍運、港鐵接駁巴士（K 車）、城巴、嶼巴到站時間，無廣告、無遊戲、無推廣。成個程式喺手機瀏覽器本地行，**無後端伺服器**。
 
 ## 功能
 
@@ -14,7 +14,7 @@
 
 - **GPS 只喺你部手機本地運算**，用嚟計最近車站，唔會傳去任何伺服器
 - 收藏同最近搜尋只存喺你部手機（localStorage），唔會上傳
-- 到站時間直接由手機向政府開放數據 `data.etabus.gov.hk` 攞，只傳路線／車站編號
+- 到站時間直接由手機向政府開放數據 `data.etabus.gov.hk` 同 `rt.data.gov.hk` 攞，只傳路線／車站編號
 - 地圖圖磚來自 OpenStreetMap，佢會見到你睇緊邊個車站附近嘅地圖同你嘅 IP（同所有用地圖嘅網站一樣）
 - 無廣告、無分析、無追蹤
 
@@ -46,6 +46,8 @@
 ## 資料來源
 
 - 路線／車站／到站時間：運輸署開放數據 `data.etabus.gov.hk`（九巴／龍運 ETA）
+- 港鐵接駁巴士（K 車、506）：ETA 由 `rt.data.gov.hk` 港鐵巴士 API 攞；路線／車站／座標／車資係港鐵開放數據 CSV（`opendata.mtr.com.hk`），預先生成 `data/mtr-bus.json` 包喺檔案入面
+- 城巴／嶼巴：路線目錄同 ETA 由 `rt.data.gov.hk` 開放 API 即時攞，目錄快取喺手機 24 小時
 - 車站編號（TM434 嗰類）同車資：九巴網站 `search.kmb.hk`，因為佢只有 HTTP、瀏覽器喺 HTTPS 頁面唔可以直接攞，所以預先生成咗 `data/stop-codes.json` 包喺檔案入面
 - 地圖：OpenStreetMap + Leaflet
 
@@ -53,7 +55,10 @@
 
 - **車站編號覆蓋 5,833／6,766 個站（86.2%）**：其餘主要係港島聯營站同部分機場落客站，來源本身無編號，嗰啲站唔會顯示編號，寧缺勿估
 - 車站編號同車資係預先生成嘅種子檔（`data/stop-codes.json`），唔會自動更新；九巴改站／改車資後要人手重跑 `tools/generate-seed.py` 再上傳
-- 只支援九巴／龍運，唔包括城巴等其他營運商；無 club1933 積分等官方帳戶功能
+- 支援九巴／龍運、港鐵接駁巴士（K 車）、城巴、嶼巴；無 club1933 積分等官方帳戶功能
+- 港鐵接駁巴士路線／車站種子檔（`data/mtr-bus.json`）唔會自動更新，港鐵改線後要人手重跑 `tools/generate-mtr-seed.py`
+- 城巴無車資資料（開放 API 唔提供），路線頁唔顯示車資；嶼巴同港鐵巴士有車資
+- 「鄰近」頁包括九巴同港鐵巴士車站；城巴／嶼巴無一次過攞晒所有車站嘅 API，所以鄰近頁唔包括佢哋，喺九巴站頁亦唔會顯示同站嘅城巴／嶼巴班次（搜尋路線就搵到）
 - ETA 來自政府開放數據，準確度同官方 App1933 可能差約一分鐘；分鐘向下取整，寧願報細唔報大
 - 地圖用 Leaflet CDN，首次開路線頁要上網載入；地圖圖磚唔入離線快取
 - 收藏只存各自手機，換手機／清瀏覽器資料會唔見，唔會同步
@@ -77,5 +82,7 @@ python3 tools/generate-seed.py
 | `index.html` / `style.css` / `app.js` | 程式本體（無 build step） |
 | `manifest.webmanifest` / `sw.js` / `icons/` | PWA 安裝同離線快取（只快取程式同種子檔，ETA 永遠即時攞） |
 | `data/stop-codes.json` | 車站編號＋車資種子檔 |
-| `tools/generate-seed.py` | 重新生成種子檔 |
+| `data/mtr-bus.json` | 港鐵接駁巴士路線／車站種子檔 |
+| `tools/generate-seed.py` | 重新生成九巴種子檔 |
+| `tools/generate-mtr-seed.py` | 重新生成港鐵巴士種子檔 |
 | `tools/test-eta.js` | ETA 計算測試（`node tools/test-eta.js`） |
