@@ -309,7 +309,7 @@ async function renderRoute() {
   const keepWrap = (map && mapKind === "route" && mapRouteKey === rKey && !mapCollapsed)
     ? el.querySelector(".mapWrap") : null;
   el.innerHTML = `
-    <div class="mapWrap" ${mapCollapsed ? "hidden" : ""}><div id="map"></div>
+    <div class="mapWrap routeMapWrap" ${mapCollapsed ? "hidden" : ""}><div id="map"></div>
       <div class="mapBtns"><button id="fitBtn">顯示全條路線</button>
       <button id="centreBtn">◎ 所選車站</button></div></div>
     <div style="text-align:right;padding:6px 10px 0">

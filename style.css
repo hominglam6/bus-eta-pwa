@@ -95,3 +95,5 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .locateBtn{position:absolute;right:10px;bottom:28px;z-index:600;width:48px;height:48px;border-radius:14px;background:#fff;border:none;box-shadow:0 1px 5px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:0}
 .locateBtn span{display:block;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle,#1a73e8 0 5px,#fff 6px 8px,#cfe3fc 9px 15px)}
 .locateBtn.busy span{opacity:.35}
+
+.routeMapWrap{position:sticky;top:calc(56px + env(safe-area-inset-top));z-index:900;background:#fff}
