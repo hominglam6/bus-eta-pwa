@@ -1,5 +1,7 @@
-/* App shell + seed cache. ETA/API responses are never cached. */
-const CACHE = "bus-pwa-v2";
+/* App shell + seed cache. ETA/API responses are never cached.
+   Shell files are network-first so updates show immediately;
+   cache is only an offline fallback. */
+const CACHE = "bus-pwa-v3";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "data/stop-codes.json", "icons/icon-192.png", "icons/icon-512.png",
   "icons/icon-maskable-512.png"];
@@ -16,12 +18,14 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   if (url.hostname === "data.etabus.gov.hk") return; // live ETA: network only
   if (url.origin === location.origin) {
-    // stale-while-revalidate for shell/seed so updates land next open
     e.respondWith(caches.open(CACHE).then(async c => {
-      const hit = await c.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })
-        .catch(() => hit);
-      return hit || net;
+      try {
+        const r = await fetch(e.request, { cache: "no-cache" });
+        if (r.ok) c.put(e.request, r.clone());
+        return r;
+      } catch {
+        return c.match(e.request, { ignoreSearch: true });
+      }
     }));
   }
   // Leaflet CDN + OSM tiles: browser HTTP cache handles them.
