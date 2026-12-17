@@ -8,7 +8,7 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 #view{padding-bottom:118px}
 #tabs{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:#fff;border-top:1px solid #ddd;display:flex;padding-bottom:env(safe-area-inset-bottom)}
 #tabs button{flex:1;padding:7px 0 6px;font-size:14px;color:#546e7a;display:flex;flex-direction:column;align-items:center;gap:1px}
-#tabs button span{font-size:23px;line-height:1.1}
+#tabs button span{font-size:23px;line-height:1.1;display:flex;align-items:center;height:26px}
 #tabs button.active{color:#d9232e;font-weight:700}
 #updatedBar{position:fixed;left:0;right:0;bottom:58px;z-index:999;background:#eceff1;color:#546e7a;display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:15px}
 #refreshBtn{font-weight:700;color:#37474f;font-size:16px;padding:4px 8px}
