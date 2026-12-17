@@ -97,3 +97,30 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .locateBtn.busy span{opacity:.35}
 
 .routeMapWrap{position:sticky;top:calc(56px + env(safe-area-inset-top));z-index:900;background:#fff}
+
+/* planner */
+.planBox{padding:12px 12px 4px}
+.planField{position:relative;display:flex;align-items:center;gap:10px}
+.planDot{flex:0 0 14px;width:14px;height:14px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px #cfd8dc}
+.planDot.from{background:#1a73e8}.planDot.to{background:#d9232e}
+.planInput{flex:1;min-width:0;padding:13px;font-size:18px;border:1px solid #cfd8dc;border-radius:8px}
+.planLoc{flex:0 0 auto;color:#1565c0;font-weight:700;font-size:15px;padding:8px 2px;white-space:nowrap}
+.planSwapRow{text-align:right;padding:2px 6px}
+.planSwap{background:#fff;color:#d9232e;border:1.5px solid #cfd8dc;border-radius:50%;width:40px;height:40px;font-size:20px}
+.planGo{width:100%;margin-top:12px;background:#d9232e;color:#fff;font-size:19px;font-weight:800;padding:14px;border-radius:10px}
+.planGo:disabled{opacity:.55}
+.planNote{color:#78909c;font-size:13.5px;line-height:1.55;margin:10px 2px}
+.planSugg{position:absolute;left:24px;right:0;top:calc(100% + 4px);z-index:950;background:#fff;border:1px solid #cfd8dc;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.2);overflow:hidden}
+.planSugg button{display:block;width:100%;text-align:left;padding:12px 14px;font-size:16px;border-bottom:1px solid #eceff1}
+.planNoHit{padding:12px 14px;color:#78909c;font-size:15px}
+#planMap{height:240px;z-index:0}
+.planCard{margin:12px;border:1px solid #e3e8ea;border-radius:12px;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.planHead{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+.planDur{font-size:26px;font-weight:800;color:#1565c0}
+.planTimes{font-size:17px;font-weight:700;color:#37474f}
+.planTransfers{margin-left:auto;color:#78909c;font-size:15px}
+.planLeg{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 0;border-top:1px solid #f0f3f4;font-size:16px}
+.planLeg.walk{color:#546e7a}
+.planRoute{background:#37474f;color:#fff;font-weight:800;border-radius:6px;padding:3px 9px;font-size:17px;white-space:nowrap}
+.planLegMain{flex:1;min-width:0}
+.planLegMain .sub{display:block;color:#78909c;font-size:14.5px;margin-top:2px}

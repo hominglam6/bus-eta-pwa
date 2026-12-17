@@ -251,7 +251,7 @@ function render() {
   $("#swapBtn").hidden = view.name !== "route";
   setPoll(null);
   ({ home: renderHome, fav: renderFav, search: renderSearch,
-     nearby: renderNearby, route: renderRoute, stop: renderStop }[view.name] || renderHome)();
+     nearby: renderNearby, route: renderRoute, stop: renderStop, plan: renderPlan }[view.name] || renderHome)();
 }
 function favRowHTML(f) {
   return `<div class="row" data-favrow="${esc(favKey(f))}">
@@ -778,6 +778,216 @@ function renderStop() {
   const el = $("#view");
   el.innerHTML = `<div id="stopList"></div>`;
   renderStopList($("#stopList"), view.stop);
+}
+
+/* ---------- trip planner （規劃） ----------
+   Routing: Transitous MOTIS (community service), bus modes only.
+   Geocoding: Photon by Komoot (Ming's choice), Hong Kong bounded.
+   Privacy: place names go to the geocoder only while typing/selecting;
+   coordinates go to Transitous only when 搜尋路線 is tapped. If 現在位置
+   is chosen as origin, that coordinate is part of the search query. */
+const PLAN_API = "https://api.transitous.org/api/v1/plan";
+let planState = { from: null, to: null, fromQ: "", toQ: "", pinFor: "to",
+                  results: null, error: "", loading: false };
+let planMap = null, planMarkers = {};
+const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
+  { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
+
+async function geocode(q) {
+  const p = await fetchJSON("https://photon.komoot.io/api/?limit=6" +
+    `&bbox=113.8,22.15,114.45,22.6&q=${encodeURIComponent(q)}`);
+  const seen = new Set();
+  return (p.features || []).map(f => ({
+    label: [f.properties.name, f.properties.district, f.properties.street]
+      .filter(Boolean).join(", "),
+    lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }))
+    .filter(h => h.label && !seen.has(h.label) && seen.add(h.label));
+}
+function planFieldHTML(which, label) {
+  const st = planState[which];
+  return `<div class="planField">
+    <span class="planDot ${which}"></span>
+    <input class="planInput" id="plan-${which}" placeholder="${label}：打地名，例如 萬寶大廈"
+      value="${esc(which === "from" ? planState.fromQ : planState.toQ)}" autocomplete="off">
+    ${which === "from" ? `<button class="planLoc" id="plan-loc" title="用我現在位置">◎ 現在位置</button>` : ""}
+    <div class="planSugg" id="sugg-${which}" hidden></div></div>`;
+}
+function renderPlan() {
+  $("#title").textContent = "規劃";
+  const el = $("#view");
+  el.innerHTML = `
+    <div class="planBox">
+      ${planFieldHTML("from", "起點")}
+      <div class="planSwapRow"><button id="plan-swap" class="planSwap" aria-label="調換起點終點">⇅</button></div>
+      ${planFieldHTML("to", "終點")}
+      <button id="plan-go" class="planGo" ${planState.loading ? "disabled" : ""}>
+        ${planState.loading ? "搵緊路線…" : "搜尋巴士路線"}</button>
+      <p class="planNote">只推介巴士（唔包港鐵／輕鐵／電車／渡輪）。
+      撳搜尋嗰陣，起點同終點座標會傳去 Transitous 開放路線規劃服務計路線；
+      打地名嗰陣，你打嘅地名文字會傳去 Photon（Komoot 嘅地名搜尋服務）。用「現在位置」做起點，
+      你嘅座標會包含喺搜尋入面。除此之外唔會傳送定位，無追蹤。</p>
+    </div>
+    <div class="seg">
+      <button id="pin-from" class="${planState.pinFor === "from" ? "active" : ""}">地圖撳位定起點</button>
+      <button id="pin-to" class="${planState.pinFor === "to" ? "active" : ""}">地圖撳位定終點</button></div>
+    <div class="mapWrap"><div id="planMap"></div></div>
+    <div id="planResults">${planResultsHTML()}</div>`;
+  bindPlanField("from"); bindPlanField("to");
+  $("#plan-swap").onclick = () => {
+    [planState.from, planState.to] = [planState.to, planState.from];
+    [planState.fromQ, planState.toQ] = [planState.toQ, planState.fromQ];
+    renderPlan();
+  };
+  $("#pin-from").onclick = () => { planState.pinFor = "from"; renderPlan(); };
+  $("#pin-to").onclick = () => { planState.pinFor = "to"; renderPlan(); };
+  $("#plan-loc").onclick = () => {
+    if (!navigator.geolocation) { toast("呢部機唔支援定位"); return; }
+    toast("定位緊…");
+    navigator.geolocation.getCurrentPosition(pos => {
+      planState.from = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: "我現在位置" };
+      planState.fromQ = "我現在位置"; userPos = planState.from;
+      renderPlan();
+    }, () => toast("攞唔到定位，請打地名或者用地圖揀位"),
+    { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
+  };
+  $("#plan-go").onclick = planSearch;
+  bindPlanLegs(el);
+  if (window.L) initPlanMap();
+}
+function bindPlanField(which) {
+  const input = $("#plan-" + which), sugg = $("#sugg-" + which);
+  let timer = null;
+  input.oninput = () => {
+    planState[which + "Q"] = input.value;
+    planState[which] = null; // typing invalidates previous pick
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { sugg.hidden = true; return; }
+    timer = setTimeout(async () => {
+      try {
+        const hits = await geocode(q);
+        if (input.value.trim() !== q) return;
+        sugg.innerHTML = hits.length
+          ? hits.map((h, i) => `<button data-hit="${i}">${esc(h.label)}</button>`).join("")
+          : `<div class="planNoHit">搵唔到呢個地方，試下打完整啲，或者用地圖撳位</div>`;
+        sugg.hidden = false;
+        sugg.querySelectorAll("[data-hit]").forEach(b => b.onclick = () => {
+          const h = hits[+b.dataset.hit];
+          planState[which] = h; planState[which + "Q"] = h.label.split(",")[0];
+          sugg.hidden = true; renderPlan();
+        });
+      } catch {
+        sugg.innerHTML = `<div class="planNoHit">地名搜尋暫時用唔到，請用地圖撳位</div>`;
+        sugg.hidden = false;
+      }
+    }, 600);
+  };
+}
+function initPlanMap() {
+  if (planMap) { planMap.remove(); planMap = null; }
+  planMarkers = {};
+  planMap = L.map("planMap", { attributionControl: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(planMap);
+  const pts = [];
+  for (const which of ["from", "to"]) {
+    const p = planState[which]; if (!p) continue;
+    planMarkers[which] = L.circleMarker([p.lat, p.lon], { radius: 10, weight: 3,
+      color: "#fff", fillColor: which === "from" ? "#1a73e8" : "#d9232e", fillOpacity: 1 })
+      .addTo(planMap).bindTooltip(which === "from" ? "起點" : "終點",
+        { permanent: true, direction: "top", interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
+    pts.push([p.lat, p.lon]);
+  }
+  if (pts.length > 1) planMap.fitBounds(pts, { padding: [40, 40] });
+  else if (pts.length) planMap.setView(pts[0], 15);
+  else if (userPos) planMap.setView([userPos.lat, userPos.lon], 14);
+  else planMap.setView([22.384, 113.97], 12);
+  planMap.on("click", e => {
+    const which = planState.pinFor;
+    planState[which] = { lat: e.latlng.lat, lon: e.latlng.lng, label: "地圖揀位" };
+    planState[which + "Q"] = "地圖揀位";
+    if (which === "from") planState.pinFor = "to";
+    renderPlan();
+  });
+}
+async function planSearch() {
+  if (!planState.from || !planState.to) {
+    planState.error = "請先揀好起點同終點（打地名揀結果，或者用地圖撳位）。";
+    planState.results = null; renderPlan(); return;
+  }
+  planState.loading = true; planState.error = ""; renderPlan();
+  const { from, to } = planState;
+  const url = `${PLAN_API}?fromPlace=${from.lat},${from.lon}&toPlace=${to.lat},${to.lon}` +
+    `&time=${encodeURIComponent(new Date().toISOString())}&numItineraries=8&transitModes=BUS`;
+  try {
+    const j = await fetchJSON(url);
+    let its = j.itineraries || [];
+    const seen = new Set();
+    its = its.filter(it => {
+      const sig = it.legs.map(l => l.mode + (l.routeShortName || "") +
+        l.from.name + l.to.name).join("|");
+      if (seen.has(sig)) return false; seen.add(sig); return true;
+    }).sort((a, b) => a.duration - b.duration).slice(0, 6);
+    planState.results = its;
+    if (!its.length) planState.error = "搵唔到巴士路線，試下將起點／終點揀近大路少少。";
+  } catch {
+    planState.results = null;
+    planState.error = "路線規劃服務暫時連唔到，請檢查網絡再試。";
+  }
+  planState.loading = false;
+  if (view.name === "plan") renderPlan();
+}
+function planResultsHTML() {
+  if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
+  if (!planState.results) return `<p class="hint">揀好起點同終點，撳「搜尋巴士路線」。</p>`;
+  return planState.results.map((it, idx) => `
+    <div class="planCard">
+      <div class="planHead"><span class="planDur">${Math.round(it.duration / 60)} 分鐘</span>
+        <span class="planTimes">${planClock(it.startTime)} – ${planClock(it.endTime)}</span>
+        <span class="planTransfers">${it.transfers ? `轉車 ${it.transfers} 次` : "直達"}</span></div>
+      ${it.legs.map((l, li) => l.mode === "WALK"
+        ? `<div class="planLeg walk">🚶 步行 ${Math.max(1, Math.round(l.duration / 60))} 分鐘` +
+          `${l.to.name && l.to.name !== "END" ? `去 ${esc(l.to.name)}` : ""}</div>`
+        : `<button class="planLeg bus" data-leg="${idx}|${li}">
+            <span class="planRoute">${esc(l.routeShortName || "")}</span>
+            ${l.agencyId === "GMB" ? `<span class="sub">專線小巴</span>` : ""}
+            <span class="planLegMain">往 ${esc(l.headsign || "")}
+              <span class="sub">${planClock(l.startTime)} ${esc(l.from.name)} 上車 →
+              ${planClock(l.endTime)} ${esc(l.to.name)} 落車</span></span>
+            <span class="chev">›</span></button>`).join("")}
+    </div>`).join("") +
+    `<p class="planNote" style="padding:4px 14px 14px">時間係按時間表推算，唔係即時到站；
+     撳巴士嗰行可以開路線頁睇即時 ETA。路線由 Transitous 提供，可能同 Google Maps 有出入。</p>`;
+}
+const AGENCY_CO = { KMB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
+function bindPlanLegs(el) {
+  el.querySelectorAll("[data-leg]").forEach(b => b.onclick = async () => {
+    const [idx, li] = b.dataset.leg.split("|").map(Number);
+    const leg = planState.results[idx].legs[li];
+    const co = AGENCY_CO[leg.agencyId];
+    if (!(leg.agencyId in AGENCY_CO)) { toast("呢條線唔喺我哋目錄入面"); return; }
+    const cands = allRoutes().filter(r => (r.co || "") === (co || "") &&
+      r.route === leg.routeShortName);
+    if (!cands.length) { toast("呢條線唔喺我哋目錄入面"); return; }
+    toast("開緊路線頁…");
+    // Match direction/service by nearest boarding stop to the leg origin.
+    let best = null;
+    for (const r of cands) {
+      const svc = r.service_type ?? r.svc;
+      const key = `${co || ""}|${r.route}|${r.bound}|${svc}`;
+      try {
+        if (!routeCache[key]) routeCache[key] = await routeStopList(co, r.route, r.bound, svc, r);
+      } catch { continue; }
+      for (const s of routeCache[key]) {
+        if (!isFinite(s.lat)) continue;
+        const d = haversine(leg.from.lat, leg.from.lon, s.lat, s.long);
+        if (!best || d < best.d) best = { d, r, svc, stop: s.stop };
+      }
+    }
+    if (!best || best.d > 400) { toast("對唔上車站，開唔到路線頁"); return; }
+    go({ name: "route", co, route: leg.routeShortName, bound: best.r.bound,
+         svc: best.svc, selStop: best.stop, tab: "plan", back: { name: "plan" } });
+  });
 }
 
 /* ---------- boot ---------- */
