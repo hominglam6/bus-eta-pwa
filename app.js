@@ -1022,7 +1022,7 @@ async function planSearch() {
   let its = [], transitousOk = true;
   try {
     const j = await fetchJSON(url);
-    its = j.itineraries || [];
+    its = (j.itineraries || []).filter(it => !it.legs.some(l => l.agencyId === "GMB")); // Ming: no minibus info
     const seen = new Set();
     its = its.filter(it => {
       const sig = it.legs.map(l => l.mode + (l.routeShortName || "") +
@@ -1095,7 +1095,6 @@ function planResultsHTML() {
           `${l.to.name && l.to.name !== "END" ? `去 ${esc(l.to.name)}` : ""}</div>`
         : `<button class="planLeg bus" data-leg="${idx}|${li}">
             <span class="planRoute">${esc(l.routeShortName || "")}</span>
-            ${l.agencyId === "GMB" ? `<span class="sub">專線小巴</span>` : ""}
             <span class="planLegMain">往 ${esc(l.headsign || "")}
               <span class="sub">${planClock(l.startTime)} ${esc(l.from.name)} 上車 →
               ${planClock(l.endTime)} ${esc(l.to.name)} 落車</span></span>
