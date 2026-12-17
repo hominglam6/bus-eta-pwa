@@ -367,7 +367,7 @@ function initMap(list, sel) {
 }
 
 /* ---------- nearby + stop search ---------- */
-let nearbyMode = "near", nearbyList = null, nearbySel = null, gpsError = "", userPos = null;
+let nearbyMode = "near", nearbyList = null, nearbySel = null, gpsError = "", userPos = null, nearMapView = null;
 let codeQ = "", nameQ = "", nameMode = false;
 function haversine(lat1, lon1, lat2, lon2) {
   const R = 6371000, p = Math.PI / 180;
@@ -425,7 +425,7 @@ function renderNearby() {
        <div id="nearDist" class="nearDist"></div>
        <div id="stopList"></div>`);
   bindSeg(el);
-  if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; renderNearby(); }; return; }
+  if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; nearMapView = null; renderNearby(); }; return; }
   el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => { nearbySel = b.dataset.chip; renderNearby(); });
   initNearMap();
   renderStopList($("#stopList"), nearbySel);
@@ -436,7 +436,7 @@ function initNearMap() {
   const dEl = $("#nearDist");
   if (sel && dEl) dEl.textContent = `你同 ${stopCode(sel.stop) || sel.name_tc} 直線距離${fmtDist(sel.dist)}`;
   if (!window.L || !userPos) return;
-  if (map) { map.remove(); map = null; }
+  if (map) { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
   map = L.map("nearMap", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
@@ -460,7 +460,9 @@ function initNearMap() {
     if (!pts.includes(p)) pts.push(p);
     L.polyline([me, p], { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
   }
-  map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
+  if (nearMapView) map.setView(nearMapView.center, nearMapView.zoom);
+  else map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
+  map.on("moveend zoomend", () => { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; });
 }
 async function renderStopList(container, stopId) {
   if (!container || !stopId) return;
