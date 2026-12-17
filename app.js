@@ -244,7 +244,8 @@ function renderSearch() {
   const nextChars = new Set(routes.filter(r => r.route.startsWith(searchQ) && r.route.length > searchQ.length)
     .map(r => r.route[searchQ.length]));
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")
-    .filter(c => routes.some(r => r.route.includes(c)));
+    .filter(c => routes.some(r => r.route.includes(c)))
+    .sort((a, b) => (nextChars.has(b) ? 1 : 0) - (nextChars.has(a) ? 1 : 0));
   const keyBtn = c => `<button data-key="${c}" ${nextChars.has(c) ? "" : "disabled"}>${c}</button>`;
   el.innerHTML = `
     <div class="searchBox">${searchQ ? esc(searchQ) : `<span class="ph">輸入路線，例如 259D</span>`}

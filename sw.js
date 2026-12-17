@@ -1,5 +1,5 @@
 /* App shell + seed cache. ETA/API responses are never cached. */
-const CACHE = "bus-pwa-v1";
+const CACHE = "bus-pwa-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "data/stop-codes.json", "icons/icon-192.png", "icons/icon-512.png",
   "icons/icon-maskable-512.png"];
