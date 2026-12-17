@@ -590,14 +590,14 @@ function renderStopSearch() {
            <p class="hint"><button class="removeBtn" id="toCode">用編號搜尋</button></p>`;
   } else if (codeQ.length < 2) {
     const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-    pad = `<div class="codeDisplay">請輸入車站號碼<b>${esc(codeQ) || "&nbsp;"}</b></div>
-      <div class="keypadWrap"><div class="letterPad">
+    pad = `<div class="keypadWrap"><div class="codeDisplay">請輸入車站號碼<b>${esc(codeQ) || "&nbsp;"}</b></div>
+      <div class="letterPad">
       ${letters.map(c => `<button data-key="${c}" ${next.has(c) ? "" : "disabled"}>${c}</button>`).join("")}
       <button class="wide" id="backQ">⌫</button></div></div>
       <p class="hint"><button class="removeBtn" id="toName">用站名搜尋</button></p>`;
   } else {
-    pad = `<div class="codeDisplay">請輸入車站號碼<b>${esc(codeQ)}</b></div>
-      <div class="keypadWrap"><div class="keypad"><div class="digits">
+    pad = `<div class="keypadWrap"><div class="codeDisplay">請輸入車站號碼<b>${esc(codeQ)}</b></div>
+      <div class="keypad"><div class="digits">
       ${"123456789".split("").map(c =>
         `<button data-key="${c}" ${next.has(c) && codeQ.length < 5 ? "" : "disabled"}>${c}</button>`).join("")}
       <button id="clearQ">✕</button>
