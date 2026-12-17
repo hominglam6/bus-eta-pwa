@@ -331,7 +331,7 @@ function renderSearch() {
     .sort((a, b) => (nextChars.has(b) ? 1 : 0) - (nextChars.has(a) ? 1 : 0));
   const keyBtn = c => `<button data-key="${c}" ${nextChars.has(c) ? "" : "disabled"}>${c}</button>`;
   el.innerHTML = `
-    <div class="searchBox">${searchQ ? esc(searchQ) : `<span class="ph">輸入路線，例如 259D</span>`}
+    <div class="searchBox">${searchQ ? esc(searchQ) : `<span class="ph">輸入路線，例如 1A</span>`}
       ${searchQ ? `<button class="clear" id="clearQ">✕</button>` : ""}</div>
     <div id="results">${results.map(r => `
       <button class="row" data-route="${esc(r.co || "")}|${esc(r.route)}|${r.bound}|${r.service_type ?? r.svc}">
@@ -576,8 +576,8 @@ function renderNearby() {
       gpsError = err.code === 1
         ? "未有定位權限。手機設定 → 應用程式 → Chrome → 權限 → 位置 → 僅在使用時允許＋精確位置；再開 Chrome → ⋮ → 設定 → 網站設定 → 位置，確認無封鎖呢個網站。改完返嚟再試。"
         : err.code === 3
-          ? "定位逾時（室內訊號弱）。去近窗邊或者室外再試，或者用車站搜尋打編號（例如 TM434）。"
-          : "攞唔到定位，可以用車站搜尋打編號（例如 TM434）。";
+          ? "定位逾時（室內訊號弱）。去近窗邊或者室外再試，或者用車站搜尋打編號（例如 MK900）。"
+          : "攞唔到定位，可以用車站搜尋打編號（例如 MK900）。";
       if (view.name === "nearby") renderNearby();
     };
     navigator.geolocation.getCurrentPosition(onPos, err => {
@@ -735,7 +735,7 @@ function renderStopSearch() {
   const next = codeNextChars(codeQ);
   let pad;
   if (nameMode) {
-    pad = `<input class="nameInput" id="nameInput" placeholder="打站名一部分，例如 新屯門" value="${esc(nameQ)}">
+    pad = `<input class="nameInput" id="nameInput" placeholder="打站名一部分，例如 旺角" value="${esc(nameQ)}">
            <p class="hint"><button class="removeBtn" id="toCode">用編號搜尋</button></p>`;
   } else if (codeQ.length < 2) {
     const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
@@ -782,7 +782,7 @@ function renderStop() {
 
 /* ---------- trip planner （規劃） ----------
    Routing: Transitous MOTIS (community service), bus modes only.
-   Geocoding: Photon by Komoot (Ming's choice), Hong Kong bounded.
+   Geocoding: Photon by Komoot, Hong Kong bounded.
    Privacy: place names go to the geocoder only while typing/selecting;
    coordinates go to Transitous only when 搜尋路線 is tapped. If 現在位置
    is chosen as origin, that coordinate is part of the search query. */
@@ -807,7 +807,7 @@ function planFieldHTML(which, label) {
   const st = planState[which];
   return `<div class="planField">
     <span class="planDot ${which}"></span>
-    <input class="planInput" id="plan-${which}" placeholder="${label}：打地名，例如 萬寶大廈"
+    <input class="planInput" id="plan-${which}" placeholder="${label}：打地名，例如 尖沙咀碼頭"
       value="${esc(which === "from" ? planState.fromQ : planState.toQ)}" autocomplete="off">
     ${which === "from" ? `<button class="planLoc" id="plan-loc" title="用我現在位置">◎ 現在位置</button>` : ""}
     <div class="planSugg" id="sugg-${which}" hidden></div></div>`;
@@ -901,7 +901,7 @@ function initPlanMap() {
   if (pts.length > 1) planMap.fitBounds(pts, { padding: [40, 40] });
   else if (pts.length) planMap.setView(pts[0], 15);
   else if (userPos) planMap.setView([userPos.lat, userPos.lon], 14);
-  else planMap.setView([22.384, 113.97], 12);
+  else planMap.setView([22.32, 114.17], 11);
   planMap.on("click", e => {
     const which = planState.pinFor;
     planState[which] = { lat: e.latlng.lat, lon: e.latlng.lng, label: "地圖揀位" };
@@ -1022,7 +1022,7 @@ async function planSearch() {
   let its = [], transitousOk = true;
   try {
     const j = await fetchJSON(url);
-    its = (j.itineraries || []).filter(it => !it.legs.some(l => l.agencyId === "GMB")); // Ming: no minibus info
+    its = (j.itineraries || []).filter(it => !it.legs.some(l => l.agencyId === "GMB")); // no minibus itineraries
     const seen = new Set();
     its = its.filter(it => {
       const sig = it.legs.map(l => l.mode + (l.routeShortName || "") +

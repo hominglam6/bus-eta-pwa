@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate data/stop-codes.json: stop codes (TM434) + fares per route/bound/service.
+"""Generate data/stop-codes.json: stop codes + fares per route/bound/service.
 
 Sources:
 - https://data.etabus.gov.hk/v1/transport/kmb/route/ and route-stop/... (stop ids by seq)
@@ -106,9 +106,6 @@ def main():
     coded = len(stops_out)
     print(f"done routes_ok={len(out_routes)}/{len(routes)} stats={dict(stats)}")
     print(f"stops coded {coded}/{len(stops)} = {coded/len(stops):.1%}")
-    print("TM434 check:", [sid for sid, c in stops_out.items() if c == "TM434"],
-          [stops[s]["name_tc"] for s, c in stops_out.items() if c == "TM434"])
-    print("259D|I|1:", out_routes.get("259D|I|1"))
 
 if __name__ == "__main__":
     main()
