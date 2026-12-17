@@ -910,42 +910,187 @@ function initPlanMap() {
     renderPlan();
   });
 }
+
+/* Direct-route supplement: Transitous' HK feed misses some operators
+   (e.g. MTR feeder K routes), so also find direct KMB/MTR routes from
+   on-device data: KMB seed route stop-code sequences + stop catalogue
+   coords, MTR seed ordered stops with coords. Pure function for tests. */
+function planDistM(lat1, lon1, lat2, lon2) {
+  const R = 6371000, p = Math.PI / 180;
+  const a = Math.sin((lat2 - lat1) * p / 2) ** 2 +
+    Math.cos(lat1 * p) * Math.cos(lat2 * p) * Math.sin((lon2 - lon1) * p / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function findDirectRoutes(from, to, src, radiusM = 800) {
+  const walkMins = m => m / 80; // ~4.8 km/h
+  const rideMins = (stopsBetween, straightM) =>
+    Math.max(2, stopsBetween * 1.1, straightM / 450);
+  const out = [];
+  const consider = (co, route, bound, svc, dest, board, alight, stopsBetween) => {
+    if (!board || !alight || board.stop === alight.stop || stopsBetween < 1) return;
+    const straight = planDistM(board.lat, board.long, alight.lat, alight.long);
+    if (straight < 250 && stopsBetween < 2) return;
+    const ride = rideMins(stopsBetween, straight);
+    out.push({ kind: "direct", co, route, bound, svc, dest, board, alight,
+      stopsBetween, walkFromM: board.dist, walkToM: alight.dist, rideMins: ride,
+      totalMins: walkMins(board.dist) + ride + walkMins(alight.dist) });
+  };
+  // MTR feeder: ordered stops with coords in seed.
+  for (const r of src.mtrRoutes || []) {
+    const stopsArr = r.mtrStops || [];
+    let best = null;
+    stopsArr.forEach(([stop, name, lat, lon], i) => {
+      const dFrom = planDistM(from.lat, from.lon, lat, lon);
+      if (dFrom > radiusM) return;
+      stopsArr.forEach(([stop2, name2, lat2, lon2], j) => {
+        if (j <= i) return;
+        const dTo = planDistM(to.lat, to.lon, lat2, lon2);
+        if (dTo > radiusM) return;
+        const score = dFrom + dTo + (j - i) * 60;
+        if (!best || score < best.score) best = { score, i, j,
+          board: { stop, name, lat, long: lon, dist: dFrom },
+          alight: { stop: stop2, name: name2, lat: lat2, long: lon2, dist: dTo } };
+      });
+    });
+    if (best) consider("MTR", r.route, r.bound, r.svc, r.dest_tc,
+      best.board, best.alight, best.j - best.i);
+  }
+  // KMB/LWB: seed route = ordered stop codes; nearby catalogue stops give
+  // code -> actual stop. Stops without a code (13.8%) can't be matched.
+  const nearByCode = pt => {
+    const m = new Map();
+    for (const st of src.kmbStops || []) {
+      const code = (src.stopCodes || {})[st.stop];
+      if (!code) continue;
+      const dist = planDistM(pt.lat, pt.lon, +st.lat, +st.long);
+      if (dist > radiusM) continue;
+      if (!m.has(code) || dist < m.get(code).dist)
+        m.set(code, { stop: st.stop, name: st.name_tc, lat: +st.lat, long: +st.long, dist });
+    }
+    return m;
+  };
+  const fromCodes = nearByCode(from), toCodes = nearByCode(to);
+  if (fromCodes.size && toCodes.size) {
+    for (const [key, v] of Object.entries(src.kmbSeedRoutes || {})) {
+      const codes = (v.c || "").split(",");
+      let best = null;
+      codes.forEach((code, i) => {
+        const board = fromCodes.get(code); if (!board) return;
+        codes.forEach((code2, j) => {
+          if (j <= i) return;
+          const alight = toCodes.get(code2); if (!alight) return;
+          const score = board.dist + alight.dist + (j - i) * 60;
+          if (!best || score < best.score) best = { score, board, alight, n: j - i };
+        });
+      });
+      if (best) {
+        const [route, bound, svc] = key.split("|");
+        consider(undefined, route, bound, svc, (src.kmbDest || {})[key] || "",
+          best.board, best.alight, best.n);
+      }
+    }
+  }
+  const byRoute = new Map();
+  for (const d of out) {
+    const k = `${d.co || ""}|${d.route}|${d.bound}`;
+    if (!byRoute.has(k) || d.totalMins < byRoute.get(k).totalMins) byRoute.set(k, d);
+  }
+  return [...byRoute.values()].sort((a, b) => a.totalMins - b.totalMins).slice(0, 6);
+}
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.findDirectRoutes = findDirectRoutes;
+}
+function directRoutesHere(from, to) {
+  const kmbDest = {};
+  for (const r of routes) kmbDest[`${r.route}|${r.bound}|${r.service_type}`] = r.dest_tc;
+  return findDirectRoutes(from, to, {
+    mtrRoutes: extraRoutes.filter(r => r.co === "MTR"),
+    kmbSeedRoutes: seed.routes, stopCodes: seed.stops,
+    kmbStops: [...stops.values()], kmbDest });
+}
 async function planSearch() {
   if (!planState.from || !planState.to) {
     planState.error = "請先揀好起點同終點（打地名揀結果，或者用地圖撳位）。";
     planState.results = null; renderPlan(); return;
   }
-  planState.loading = true; planState.error = ""; renderPlan();
+  planState.loading = true; planState.error = ""; planState.note = ""; renderPlan();
   const { from, to } = planState;
+  // On-device direct KMB/MTR routes (Transitous feed misses MTR feeder).
+  const direct = directRoutesHere(from, to);
   const url = `${PLAN_API}?fromPlace=${from.lat},${from.lon}&toPlace=${to.lat},${to.lon}` +
     `&time=${encodeURIComponent(new Date().toISOString())}&numItineraries=8&transitModes=BUS`;
+  let its = [], transitousOk = true;
   try {
     const j = await fetchJSON(url);
-    let its = j.itineraries || [];
+    its = j.itineraries || [];
     const seen = new Set();
     its = its.filter(it => {
       const sig = it.legs.map(l => l.mode + (l.routeShortName || "") +
-        l.from.name + l.to.name).join("|");
+        (l.startTime || "") + (l.endTime || "")).join("|");
       if (seen.has(sig)) return false; seen.add(sig); return true;
+    });
+    // Prefer our direct card over a Transitous single-bus itinerary for
+    // the same route: ours opens the route page with live ETA.
+    const directKeys = new Set(direct.map(d => `${d.co || "KMB"}|${d.route}`));
+    its = its.filter(it => {
+      const busLegs = it.legs.filter(l => l.mode !== "WALK");
+      return !(busLegs.length === 1 &&
+        directKeys.has(`${busLegs[0].agencyId}|${busLegs[0].routeShortName}`));
     }).sort((a, b) => a.duration - b.duration).slice(0, 6);
-    planState.results = its;
-    if (!its.length) planState.error = "搵唔到巴士路線，試下將起點／終點揀近大路少少。";
-  } catch {
-    planState.results = null;
-    planState.error = "路線規劃服務暫時連唔到，請檢查網絡再試。";
-  }
+  } catch { transitousOk = false; }
+  // Next-bus wait for direct cards (live ETA), capped so search stays snappy.
+  await Promise.all(direct.map(async d => {
+    try {
+      const items = await Promise.race([
+        routeEta(d.board.stop, d.route, d.bound, d.svc, d.co),
+        new Promise((_, rej) => setTimeout(rej, 4000))]);
+      if (items.length) {
+        d.nextMins = Math.max(0, etaMinutes(items[0].ts, Date.now()));
+        d.totalMins += Math.min(d.nextMins, 30);
+      } else { d.noEta = true; d.totalMins += 15; } // special/no service now: rank lower
+    } catch { /* ETA optional on planner card */ }
+  }));
+  const merged = [
+    ...direct.map(d => ({ ...d, sortMins: d.totalMins })),
+    ...its.map(it => ({ kind: "itin", it, sortMins: it.duration / 60 })),
+  ].sort((a, b) => a.sortMins - b.sortMins).slice(0, 8);
+  planState.results = merged.length ? merged : null;
+  if (!merged.length)
+    planState.error = transitousOk
+      ? "搵唔到巴士路線，試下將起點／終點揀近大路少少。"
+      : "路線規劃服務暫時連唔到，請檢查網絡再試。";
+  else if (!transitousOk)
+    planState.note = "Transitous 暫時連唔到，以下只係手機本地計嘅直達路線。";
   planState.loading = false;
   if (view.name === "plan") renderPlan();
+}
+function directCardHTML(d, idx) {
+  const walk = m => Math.max(1, Math.round(m / 80));
+  return `
+    <div class="planCard">
+      <div class="planHead"><span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
+        <span class="planTransfers">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span></div>
+      <div class="planLeg walk">🚶 步行 ${walk(d.walkFromM)} 分鐘（約 ${Math.round(d.walkFromM)} 米）去 ${esc(d.board.name)}</div>
+      <button class="planLeg bus" data-direct="${idx}">
+        <span class="planRoute">${esc(d.route)}</span>
+        <span class="planLegMain">往 ${esc(d.dest)}
+          <span class="sub">${esc(d.board.name)} 上車 → ${esc(d.alight.name)} 落車（${d.stopsBetween} 個站）${
+            d.nextMins != null ? ` · 下一班 ${d.nextMins < 1 ? "即將到站" : d.nextMins + " 分鐘"}`
+              : d.noEta ? " · 暫時未有班次資料" : ""}</span></span>
+        <span class="chev">›</span></button>
+      <div class="planLeg walk">🚶 步行 ${walk(d.walkToM)} 分鐘（約 ${Math.round(d.walkToM)} 米）到終點</div>
+    </div>`;
 }
 function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
   if (!planState.results) return `<p class="hint">揀好起點同終點，撳「搜尋巴士路線」。</p>`;
-  return planState.results.map((it, idx) => `
+  return (planState.note ? `<p class="hint">${esc(planState.note)}</p>` : "") +
+    planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx) : `
     <div class="planCard">
-      <div class="planHead"><span class="planDur">${Math.round(it.duration / 60)} 分鐘</span>
-        <span class="planTimes">${planClock(it.startTime)} – ${planClock(it.endTime)}</span>
-        <span class="planTransfers">${it.transfers ? `轉車 ${it.transfers} 次` : "直達"}</span></div>
-      ${it.legs.map((l, li) => l.mode === "WALK"
+      <div class="planHead"><span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
+        <span class="planTimes">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)}</span>
+        <span class="planTransfers">${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span></div>
+      ${r.it.legs.map((l, li) => l.mode === "WALK"
         ? `<div class="planLeg walk">🚶 步行 ${Math.max(1, Math.round(l.duration / 60))} 分鐘` +
           `${l.to.name && l.to.name !== "END" ? `去 ${esc(l.to.name)}` : ""}</div>`
         : `<button class="planLeg bus" data-leg="${idx}|${li}">
@@ -956,14 +1101,20 @@ function planResultsHTML() {
               ${planClock(l.endTime)} ${esc(l.to.name)} 落車</span></span>
             <span class="chev">›</span></button>`).join("")}
     </div>`).join("") +
-    `<p class="planNote" style="padding:4px 14px 14px">時間係按時間表推算，唔係即時到站；
-     撳巴士嗰行可以開路線頁睇即時 ETA。路線由 Transitous 提供，可能同 Google Maps 有出入。</p>`;
+    `<p class="planNote" style="padding:4px 14px 14px">「直達」卡係用手機入面九巴／港鐵巴士站數據即時計（時間係估算，下一班係即時 ETA）；
+     其餘方案由 Transitous 按時間表推算，唔係即時到站。Transitous 數據可能漏咗部分營運商（例如港鐵接駁巴士），
+     所以直達路線會另外補上；城巴／嶼巴直達未必齊。撳巴士嗰行可以開路線頁睇即時 ETA。</p>`;
 }
 const AGENCY_CO = { KMB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
+  el.querySelectorAll("[data-direct]").forEach(b => b.onclick = () => {
+    const d = planState.results[+b.dataset.direct];
+    go({ name: "route", co: d.co, route: d.route, bound: d.bound,
+         svc: d.svc, selStop: d.board.stop, tab: "plan", back: { name: "plan" } });
+  });
   el.querySelectorAll("[data-leg]").forEach(b => b.onclick = async () => {
     const [idx, li] = b.dataset.leg.split("|").map(Number);
-    const leg = planState.results[idx].legs[li];
+    const leg = planState.results[idx].it.legs[li];
     const co = AGENCY_CO[leg.agencyId];
     if (!(leg.agencyId in AGENCY_CO)) { toast("呢條線唔喺我哋目錄入面"); return; }
     const cands = allRoutes().filter(r => (r.co || "") === (co || "") &&
