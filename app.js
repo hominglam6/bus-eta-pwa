@@ -336,7 +336,11 @@ async function renderRoute() {
     toggleFav({ route, bound, svc, stop: sel, dest: info.dest_tc,
                 stopName: stopName(sel), code: stopCode(sel) });
   };
-  $("#mapToggle").onclick = () => { mapCollapsed = !mapCollapsed; renderRoute(); };
+  $("#mapToggle").onclick = () => {
+    mapCollapsed = !mapCollapsed;
+    if (mapCollapsed && map) { map.remove(); map = null; mapRouteKey = null; }
+    renderRoute();
+  };
   if (!mapCollapsed && window.L) initMap(list, sel, rKey);
   const poll = async () => {
     const cell = $("#selEta"); if (!cell) return;
@@ -373,7 +377,7 @@ function addLocateBtn(wrapSel) {
 let savedZoom = null;
 function initMap(list, sel, rKey) {
   const selStop0 = stops.get(sel);
-  if (map && mapKind === "route" && mapRouteKey === rKey) {
+  if (map && mapKind === "route" && mapRouteKey === rKey && document.contains(map.getContainer())) {
     // Same route: keep the live map, just move smoothly to the new stop.
     for (const [stopId, m] of Object.entries(markerByStop)) {
       const on = stopId === sel;
