@@ -822,10 +822,7 @@ function renderPlan() {
       ${planFieldHTML("to", "終點")}
       <button id="plan-go" class="planGo" ${planState.loading ? "disabled" : ""}>
         ${planState.loading ? "搵緊路線…" : "搜尋巴士路線"}</button>
-      <p class="planNote">只推介巴士（唔包港鐵／輕鐵／電車／渡輪）。
-      撳搜尋嗰陣，起點同終點座標會傳去 Transitous 開放路線規劃服務計路線；
-      打地名嗰陣，你打嘅地名文字會傳去 Photon（Komoot 嘅地名搜尋服務）。用「現在位置」做起點，
-      你嘅座標會包含喺搜尋入面。除此之外唔會傳送定位，無追蹤。</p>
+      <p class="planNote">用法：打地名、現在位置或地圖篤位定起訖點，撳搜尋出巴士方案（唔包港鐵／輕鐵／電車／渡輪／小巴）。私隱：地名文字傳去 Photon（Komoot），起訖座標傳去 Transitous 計路線；唔撳搜尋唔傳，無追蹤。</p>
     </div>
     <div class="seg">
       <button id="pin-from" class="${planState.pinFor === "from" ? "active" : ""}">地圖撳位定起點</button>
