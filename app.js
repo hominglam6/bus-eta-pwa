@@ -343,7 +343,7 @@ async function renderRoute() {
 function addLocateBtn(wrapSel) {
   const wrap = document.querySelector(wrapSel); if (!wrap) return;
   const b = document.createElement("button");
-  b.className = "locateBtn"; b.textContent = "◎"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
+  b.className = "locateBtn"; b.innerHTML = "<span></span>"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
   b.onclick = () => {
     const go = p => {
       userPos = p;
@@ -356,11 +356,11 @@ function addLocateBtn(wrapSel) {
     };
     if (userPos && mapKind === "near") return go(userPos);
     if (!navigator.geolocation) return;
-    b.textContent = "…";
+    b.classList.add("busy");
     navigator.geolocation.getCurrentPosition(pos => {
-      b.textContent = "◎";
+      b.classList.remove("busy");
       go({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-    }, () => { b.textContent = "◎"; }, { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
+    }, () => { b.classList.remove("busy"); }, { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
   };
   wrap.appendChild(b);
 }
