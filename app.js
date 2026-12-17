@@ -391,7 +391,7 @@ function renderNearby() {
   if (!nearbyList && !gpsError) {
     el.innerHTML = segHTML() + `<p class="hint">定位緊…</p>`; bindSeg(el);
     if (!navigator.geolocation) { gpsError = "呢部機唔支援定位"; renderNearby(); return; }
-    navigator.geolocation.getCurrentPosition(pos => {
+    const onPos = pos => {
       // Coordinates stay on this phone: nearest stops computed locally.
       const { latitude: lat, longitude: lon } = pos.coords;
       nearbyList = [...stops.values()]
@@ -399,9 +399,21 @@ function renderNearby() {
         .sort((a, b) => a.dist - b.dist).slice(0, 15);
       nearbySel = nearbyList[0] && nearbyList[0].stop;
       if (view.name === "nearby") renderNearby();
-    }, () => { gpsError = "攞唔到定位，可以用車站搜尋打編號（例如 TM434）。";
-      if (view.name === "nearby") renderNearby(); },
-      { timeout: 12000, maximumAge: 60000 });
+    };
+    const onErr = err => {
+      gpsError = err.code === 1
+        ? "Chrome 未俾呢個網站定位權限。撳網址列左邊圖示 → 權限 → 位置 → 允許，再試。"
+        : err.code === 3
+          ? "定位逾時（室內訊號弱）。去近窗邊或者室外再試，或者用車站搜尋打編號（例如 TM434）。"
+          : "攞唔到定位，可以用車站搜尋打編號（例如 TM434）。";
+      if (view.name === "nearby") renderNearby();
+    };
+    navigator.geolocation.getCurrentPosition(onPos, err => {
+      if (err.code === 1) return onErr(err);
+      // Second try: high accuracy, longer wait (indoor first fix can be slow)
+      navigator.geolocation.getCurrentPosition(onPos, onErr,
+        { timeout: 25000, maximumAge: 300000, enableHighAccuracy: true });
+    }, { timeout: 12000, maximumAge: 300000 });
     return;
   }
   el.innerHTML = segHTML() + (gpsError
