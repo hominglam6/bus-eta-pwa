@@ -345,9 +345,14 @@ function renderSearch() {
     <div class="keypadWrap"><div class="keypad">
       <div class="digits">${"123456789".split("").map(keyBtn).join("")}
         <button id="clearQ2">✕</button>${keyBtn("0")}<button id="backQ">⌫</button></div>
-      <div class="letters">${letters.map(keyBtn).join("")}</div>
+      <div class="lettersWrap"><button class="lettersArrow" id="lettersUp" aria-label="字母向上">▲</button>
+        <div class="letters" id="lettersCol">${letters.map(keyBtn).join("")}</div>
+        <button class="lettersArrow" id="lettersDown" aria-label="字母向下">▼</button></div>
     </div></div>`;
   el.querySelectorAll("[data-key]").forEach(b => b.onclick = () => { searchQ += b.dataset.key; renderSearch(); });
+  const lc = $("#lettersCol");
+  $("#lettersUp").onclick = () => lc.scrollBy({ top: -120, behavior: "smooth" });
+  $("#lettersDown").onclick = () => lc.scrollBy({ top: 120, behavior: "smooth" });
   const clear = () => { searchQ = ""; renderSearch(); };
   if ($("#clearQ")) $("#clearQ").onclick = clear;
   $("#clearQ2").onclick = clear;

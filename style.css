@@ -174,3 +174,10 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .briefWalk .briefIcon{width:24px;height:24px}
 .briefWalkMins{font-size:13px;margin:0 0 1px -3px}
 .briefSeg .briefIcon{width:24px;height:24px}
+
+.keypad{padding:14px;gap:12px}
+.digits{gap:10px}
+.letters{gap:10px;max-height:230px}
+.letterPad{padding:14px;gap:10px}
+.lettersWrap{display:flex;flex-direction:column;align-items:center;gap:2px}
+.lettersArrow{color:#fff;font-size:13px;line-height:1;padding:2px 10px;opacity:.9}
