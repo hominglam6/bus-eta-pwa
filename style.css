@@ -181,3 +181,5 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .letterPad{padding:14px;gap:10px}
 .lettersWrap{display:flex;flex-direction:column;align-items:center;gap:2px}
 .lettersArrow{color:#fff;font-size:13px;line-height:1;padding:2px 10px;opacity:.9}
+
+.favBar{background:#5f7a89;color:#fff;font-size:17px;padding:10px 14px}

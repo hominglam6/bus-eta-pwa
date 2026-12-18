@@ -285,8 +285,8 @@ function renderHome() {
   $("#title").textContent = "主頁";
   const el = $("#view");
   let h = "";
-  if (favourites.length) h += `<div class="sectionTitle">收藏</div>` + favourites.map(favRowHTML).join("");
-  else h += `<p class="hint">未有收藏。<br>去「搜尋」搵路線，或者「鄰近」睇附近車站，撳 ☆收藏 加到呢度。</p>`;
+  if (!recents.length)
+    h += `<p class="hint">去「搜尋」搵路線，或者「鄰近」睇附近車站。</p>`;
   if (recents.length) {
     h += `<div class="sectionTitle">最近搜尋</div>` + recents.map(r =>
       `<button class="row" data-recent="${esc(r.co || "")}|${esc(r.route)}|${r.bound}|${r.svc}">
@@ -295,18 +295,17 @@ function renderHome() {
         <span class="chev">›</span></button>`).join("");
   }
   el.innerHTML = h;
-  bindFavRows(el);
   el.querySelectorAll("[data-recent]").forEach(b => b.onclick = () => {
     const [co, route, bound, svc] = b.dataset.recent.split("|");
     go({ name: "route", co: co || undefined, route, bound, svc, tab: "home", back: { name: "home" } });
   });
-  if (favourites.length) setPoll(pollFavs);
 }
 function renderFav() {
   $("#title").textContent = "收藏";
   const el = $("#view");
-  el.innerHTML = favourites.length ? favourites.map(favRowHTML).join("")
-    : `<p class="hint">未有收藏。</p>`;
+  el.innerHTML = `<div class="favBar">⚲ 收藏車站</div>` +
+    (favourites.length ? favourites.map(favRowHTML).join("")
+    : `<p class="hint">未有收藏。</p>`);
   bindFavRows(el);
   if (favourites.length) setPoll(pollFavs);
 }
