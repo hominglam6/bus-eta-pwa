@@ -165,3 +165,12 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .briefWalkMins{font-size:11.5px;font-weight:600;color:#5f6368;margin-top:-2px}
 .planRoute.briefChip{font-size:17px;padding:2px 8px}
 .briefSeg{align-items:center}
+
+.planBrief{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.planBrief::-webkit-scrollbar{display:none}
+.briefSeg{flex:0 0 auto}
+.briefArrow{flex:0 0 auto}
+.briefWalk{flex-direction:row;align-items:flex-end;gap:1px}
+.briefWalk .briefIcon{width:24px;height:24px}
+.briefWalkMins{font-size:13px;margin:0 0 1px -3px}
+.briefSeg .briefIcon{width:24px;height:24px}
