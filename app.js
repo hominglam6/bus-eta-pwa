@@ -245,6 +245,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => go({ na
 $("#backBtn").onclick = () => go(view.back || { name: "home" });
 
 function render() {
+  if (view.name !== "route" && view.name !== "nearby") stopLiveLocation();
   const tab = view.name === "route" || view.name === "stop" ? (view.tab || "search") : view.name;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   $("#backBtn").hidden = !(view.name === "route" || view.name === "stop");
@@ -466,20 +467,56 @@ async function renderRoute() {
   const selEl = el.querySelector(".tstop.sel");
   if (selEl && view.selStop && !view._scrolled) { view._scrolled = true; selEl.scrollIntoView({ block: "center" }); }
 }
+
+/* Live location dot (route + nearby maps only, not planner): watchPosition
+   while that map is on screen; stops on leaving the view / hiding the app.
+   Coordinates stay on the phone. Route map only starts watching if location
+   permission is already granted, so no surprise prompt; tapping the locate
+   button grants + starts it. */
+let liveWatchId = null, liveLine = null;
+function showMe(p) {
+  userPos = p;
+  if (!map || !window.L) return;
+  if (meMarker && map.hasLayer(meMarker)) meMarker.setLatLng([p.lat, p.lon]);
+  else meMarker = L.circleMarker([p.lat, p.lon], { radius: 8, color: "#fff", weight: 3,
+      fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
+      .bindTooltip("你", { permanent: true, direction: "top", interactive: false,
+        className: "meLabel", offset: [0, -10] }).openTooltip();
+  if (mapKind === "near" && liveLine) {
+    const pts = liveLine.getLatLngs();
+    liveLine.setLatLngs([[p.lat, p.lon], pts[1]]);
+    const sel = nearbyList && nearbyList.find(x => x.stop === nearbySel);
+    const dEl = $("#nearDist");
+    if (sel && dEl) dEl.textContent =
+      `你同 ${stopCode(sel.stop) || sel.name_tc} 直線距離${fmtDist(haversine(p.lat, p.lon, +sel.lat, +sel.long))}`;
+  }
+}
+function startLiveLocation() {
+  if (liveWatchId !== null || !navigator.geolocation) return;
+  liveWatchId = navigator.geolocation.watchPosition(
+    pos => showMe({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+    () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function stopLiveLocation() {
+  if (liveWatchId !== null) { navigator.geolocation.clearWatch(liveWatchId); liveWatchId = null; }
+}
+async function maybeStartLiveLocation() {
+  try {
+    const st = await navigator.permissions.query({ name: "geolocation" });
+    if (st.state === "granted") startLiveLocation();
+  } catch { /* older browser: locate button still works */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopLiveLocation();
+  else if (view.name === "route" || view.name === "nearby") maybeStartLiveLocation();
+});
 function addLocateBtn(wrapSel) {
   const wrap = document.querySelector(wrapSel); if (!wrap) return;
   const b = document.createElement("button");
   b.className = "locateBtn"; b.innerHTML = "<span></span>"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
   b.onclick = () => {
-    const go = p => {
-      userPos = p;
-      if (meMarker) meMarker.remove();
-      meMarker = L.circleMarker([p.lat, p.lon], { radius: 8, color: "#fff", weight: 3,
-        fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
-        .bindTooltip("你", { permanent: true, direction: "top", interactive: false,
-          className: "meLabel", offset: [0, -10] }).openTooltip();
-      map.panTo([p.lat, p.lon], { animate: true });
-    };
+    const go = p => { showMe(p); startLiveLocation();
+      map.panTo([p.lat, p.lon], { animate: true }); };
     if (userPos && mapKind === "near") return go(userPos);
     if (!navigator.geolocation) return;
     b.classList.add("busy");
@@ -509,6 +546,7 @@ function initMap(list, sel, rKey) {
       { animate: true, duration: 0.7, easeLinearity: 0.25 });
     $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
     $("#centreBtn").onclick = () => { if (selItem) map.panTo([selItem.lat, selItem.long], { animate: true, duration: 0.7 }); };
+    maybeStartLiveLocation();
     return;
   }
   if (map) { if (mapKind === "route") savedZoom = map.getZoom(); map.remove(); map = null; }
@@ -535,6 +573,7 @@ function initMap(list, sel, rKey) {
   $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
   $("#centreBtn").onclick = () => { if (selItem) map.panTo([selItem.lat, selItem.long], { animate: true }); };
   addLocateBtn(".mapWrap");
+  maybeStartLiveLocation();
 }
 
 /* ---------- nearby + stop search ---------- */
@@ -613,7 +652,7 @@ function initNearMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
   const me = [userPos.lat, userPos.lon];
-  L.circleMarker(me, { radius: 8, color: "#fff", weight: 3,
+  meMarker = L.circleMarker(me, { radius: 8, color: "#fff", weight: 3,
     fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
     .bindTooltip("你", { permanent: true, direction: "top", interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
   const pts = [me];
@@ -634,12 +673,13 @@ function initNearMap() {
   if (sel) {
     const p = [+sel.lat, +sel.long];
     if (!pts.includes(p)) pts.push(p);
-    L.polyline([me, p], { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
+    liveLine = L.polyline([me, p], { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
   }
   if (nearMapView) map.setView(nearMapView.center, nearMapView.zoom);
   else map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
   map.on("moveend zoomend", () => { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; });
   addLocateBtn(".mapWrap");
+  startLiveLocation();
 }
 async function renderStopList(container, stopId) {
   if (!container || !stopId) return;
