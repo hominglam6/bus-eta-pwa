@@ -282,7 +282,7 @@ async function pollFavs() {
   }));
 }
 function renderHome() {
-  $("#title").textContent = "主頁";
+  $("#title").textContent = "超九巴";
   const el = $("#view");
   let h = "";
   if (!recents.length)
