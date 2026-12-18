@@ -1,5 +1,5 @@
 "use strict";
-/* 無廣告巴士到站 — truly client-side PWA.
+/* 超九巴 — truly client-side PWA.
    GPS is used locally only; favourites/recents stay in localStorage.
    ETA/catalogue come straight from data.etabus.gov.hk. */
 const API = "https://data.etabus.gov.hk/v1/transport/kmb";
