@@ -1096,20 +1096,23 @@ function planBusRowsHTML(o) {
     planRowHTML(o.tAlight, "", `${esc(o.alight)} 落車`);
 }
 
+const briefBusIcon = `<svg class="briefIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg>`;
+const briefWalkIcon = `<svg class="briefIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2V9.8l1.8-.9"/></svg>`;
 function planBriefHTML(items) {
-  // items: [{walk:mins} | {route}] -> one-line left-to-right summary
+  // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary
   return `<div class="planBrief">` + items.map(it => it.route
-    ? `<span class="planRoute briefChip">${esc(it.route)}</span>`
-    : `<span class="briefWalk">🚶${it.walk}′</span>`)
+    ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip">${esc(it.route)}</span></span>`
+    : `<span class="briefSeg briefWalk">${briefWalkIcon}<sub>${it.walk}</sub></span>`)
     .join(`<span class="briefArrow">›</span>`) + `</div>`;
 }
-function planCardHTML(idx, head, brief, body) {
+function planCardHTML(idx, head, brief, body, dep) {
   const open = planState.openIdx === idx;
   return `<div class="planCard">
     <button class="planHeadBtn" data-plan-toggle="${idx}">
       <span class="planHead">${head}</span>
       <span class="planToggle">${open ? "收起 ▴" : "詳情 ▾"}</span></button>
     ${brief}
+    ${dep ? `<div class="planDep">${dep}</div>` : ""}
     ${open ? `<div class="planBody">${body}</div>` : ""}
   </div>`;
 }
@@ -1128,10 +1131,13 @@ function directCardHTML(d, idx) {
         `<span class="sub">約 ${Math.round(d.walkToM)} 米</span>`);
   return planCardHTML(idx,
     `<span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
-     <span class="planTransfers">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span>`,
+     <span class="planSub">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span>`,
     planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route },
                    { walk: walk(d.walkToM) }]),
-    body);
+    body,
+    d.nextMins != null
+      ? `下一班：${d.nextMins < 1 ? "即將到站" : d.nextMins + " 分鐘後"}由${esc(d.board.name)}開出`
+      : d.noEta ? `暫時未有班次資料（${esc(d.board.name)}上車）` : "");
 }
 function itinLegHTML(l, li, idx, legs) {
   if (l.mode === "WALK") {
@@ -1154,12 +1160,13 @@ function planResultsHTML() {
     planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx)
       : planCardHTML(idx,
         `<span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
-         <span class="planTimes">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)}</span>
-         <span class="planTransfers">${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span>`,
+         <span class="planSub">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)} · ${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span>`,
         planBriefHTML(r.it.legs.map(l => l.mode === "WALK"
           ? { walk: Math.max(1, Math.round(l.duration / 60)) }
           : { route: l.routeShortName || "" })),
-        r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join(""))
+        r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join(""),
+        (() => { const f = r.it.legs.find(l => l.mode !== "WALK");
+          return f ? `預定開出時間：${planClock(f.startTime)} 由${esc((f._zh && f._zh.board) || f.from.name)}開出` : ""; })())
     ).join("") +
     `<p class="planNote" style="padding:4px 14px 14px">「直達」卡係用手機入面九巴／港鐵巴士站數據即時計（時間係估算，下一班係即時 ETA）；
      其餘方案由 Transitous 按時間表推算，唔係即時到站。Transitous 數據可能漏咗部分營運商（例如港鐵接駁巴士），
