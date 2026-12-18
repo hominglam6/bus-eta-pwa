@@ -1077,10 +1077,10 @@ function planRowHTML(time, chip, main, chev) {
     `<span class="planLegMain">${main}</span>` +
     `<span class="chev">${chev ? "›" : ""}</span></span>`;
 }
-const planWalkChip = `<span class="planWalkIcon">🚶</span>`;
+const planWalkChip = `<span class="planRoute walkChip">步行</span>`;
 function planWalkRowHTML(time, mins, destText, extra) {
   return `<div class="planLeg walk">${planRowHTML(time, planWalkChip,
-    `步行 ${mins} 分鐘${destText}${extra || ""}`)}</div>`;
+    `${mins} 分鐘${destText}${extra || ""}`)}</div>`;
 }
 function planBusRowsHTML(o) {
   // o: {route, dest, board, alight, tBoard, tAlight, sub}
