@@ -1066,23 +1066,61 @@ async function planSearch() {
     planState.note = "Transitous 暫時連唔到，以下只係手機本地計嘅直達路線。";
   planState.loading = false;
   if (view.name === "plan") renderPlan();
+  enrichPlanNames(its); // Chinese stop names, async; English shown meanwhile
+}
+/* Structured leg rows: every walk/bus row uses the same grid —
+   time column | icon/route-chip column | text | chevron — so times
+   always sit in one column and walk/bus rows line up. */
+function planRowHTML(time, chip, main, chev) {
+  return `<span class="planRow"><span class="planTime">${time}</span>` +
+    `<span class="planChipCol">${chip}</span>` +
+    `<span class="planLegMain">${main}</span>` +
+    `<span class="chev">${chev ? "›" : ""}</span></span>`;
+}
+const planWalkChip = `<span class="planWalkIcon">🚶</span>`;
+function planWalkRowHTML(time, mins, destText, extra) {
+  return `<div class="planLeg walk">${planRowHTML(time, planWalkChip,
+    `步行 ${mins} 分鐘${destText}${extra || ""}`)}</div>`;
+}
+function planBusRowsHTML(o) {
+  // o: {route, dest, board, alight, tBoard, tAlight, sub}
+  const chip = `<span class="planRoute">${esc(o.route)}</span>`;
+  return planRowHTML(o.tBoard, chip,
+      `<b>往 ${esc(o.dest)}</b>${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ""}`, true) +
+    planRowHTML("", "", `${esc(o.board)} 上車`) +
+    planRowHTML(o.tAlight, "", `${esc(o.alight)} 落車`);
 }
 function directCardHTML(d, idx) {
   const walk = m => Math.max(1, Math.round(m / 80));
+  const next = d.nextMins != null
+    ? `下一班<br>${d.nextMins < 1 ? "即將到站" : d.nextMins + " 分鐘"}`
+    : d.noEta ? "暫時未有<br>班次" : "";
   return `
     <div class="planCard">
       <div class="planHead"><span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
         <span class="planTransfers">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span></div>
-      <div class="planLeg walk">🚶 步行 ${walk(d.walkFromM)} 分鐘（約 ${Math.round(d.walkFromM)} 米）去 ${esc(d.board.name)}</div>
-      <button class="planLeg bus" data-direct="${idx}">
-        <span class="planRoute">${esc(d.route)}</span>
-        <span class="planLegMain">往 ${esc(d.dest)}
-          <span class="sub">${esc(d.board.name)} 上車 → ${esc(d.alight.name)} 落車（${d.stopsBetween} 個站）${
-            d.nextMins != null ? ` · 下一班 ${d.nextMins < 1 ? "即將到站" : d.nextMins + " 分鐘"}`
-              : d.noEta ? " · 暫時未有班次資料" : ""}</span></span>
-        <span class="chev">›</span></button>
-      <div class="planLeg walk">🚶 步行 ${walk(d.walkToM)} 分鐘（約 ${Math.round(d.walkToM)} 米）到終點</div>
+      ${planWalkRowHTML("", walk(d.walkFromM), `去 ${esc(d.board.name)}`,
+        `<span class="sub">約 ${Math.round(d.walkFromM)} 米</span>`)}
+      <button class="planLeg bus" data-direct="${idx}">${planBusRowsHTML({
+        route: d.route, dest: d.dest, board: d.board.name, alight: d.alight.name,
+        tBoard: next, tAlight: "", sub: `${d.stopsBetween} 個站` })}</button>
+      ${planWalkRowHTML("", walk(d.walkToM), "到終點",
+        `<span class="sub">約 ${Math.round(d.walkToM)} 米</span>`)}
     </div>`;
+}
+function itinLegHTML(l, li, idx, legs) {
+  if (l.mode === "WALK") {
+    const next = legs.slice(li + 1).find(x => x.mode !== "WALK");
+    const dest = !l.to.name || l.to.name === "END" ? "到終點"
+      : `去 ${esc((next && next._zh && next._zh.board) || l.to.name)}`;
+    return planWalkRowHTML(planClock(l.startTime),
+      Math.max(1, Math.round(l.duration / 60)), dest);
+  }
+  const zh = l._zh || {};
+  return `<button class="planLeg bus" data-leg="${idx}|${li}">${planBusRowsHTML({
+    route: l.routeShortName || "", dest: zh.dest || l.headsign || "",
+    board: zh.board || l.from.name, alight: zh.alight || l.to.name,
+    tBoard: planClock(l.startTime), tAlight: planClock(l.endTime) })}</button>`;
 }
 function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
@@ -1093,19 +1131,64 @@ function planResultsHTML() {
       <div class="planHead"><span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
         <span class="planTimes">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)}</span>
         <span class="planTransfers">${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span></div>
-      ${r.it.legs.map((l, li) => l.mode === "WALK"
-        ? `<div class="planLeg walk">🚶 步行 ${Math.max(1, Math.round(l.duration / 60))} 分鐘` +
-          `${l.to.name && l.to.name !== "END" ? `去 ${esc(l.to.name)}` : ""}</div>`
-        : `<button class="planLeg bus" data-leg="${idx}|${li}">
-            <span class="planRoute">${esc(l.routeShortName || "")}</span>
-            <span class="planLegMain">往 ${esc(l.headsign || "")}
-              <span class="sub">${planClock(l.startTime)} ${esc(l.from.name)} 上車 →
-              ${planClock(l.endTime)} ${esc(l.to.name)} 落車</span></span>
-            <span class="chev">›</span></button>`).join("")}
+      ${r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join("")}
     </div>`).join("") +
     `<p class="planNote" style="padding:4px 14px 14px">「直達」卡係用手機入面九巴／港鐵巴士站數據即時計（時間係估算，下一班係即時 ETA）；
      其餘方案由 Transitous 按時間表推算，唔係即時到站。Transitous 數據可能漏咗部分營運商（例如港鐵接駁巴士），
      所以直達路線會另外補上；城巴／嶼巴直達未必齊。撳巴士嗰行可以開路線頁睇即時 ETA。</p>`;
+}
+/* Chinese names for Transitous legs: match the leg's boarding/alighting
+   coordinates against our own route stop lists (routeStopList, cached in
+   routeCache) and take the Chinese stop names + direction destination.
+   Runs after results render, capped at ~3s; English stays on any miss. */
+const planZhCache = new Map();
+async function resolveLegZh(leg) {
+  const co = AGENCY_CO[leg.agencyId];
+  if (!(leg.agencyId in AGENCY_CO) || !leg.routeShortName) return null;
+  const key = [leg.agencyId, leg.routeShortName,
+    leg.from.lat.toFixed(5), leg.from.lon.toFixed(5),
+    leg.to.lat.toFixed(5), leg.to.lon.toFixed(5)].join("|");
+  if (planZhCache.has(key)) return planZhCache.get(key);
+  let best = null;
+  const cands = allRoutes().filter(r => (r.co || "") === (co || "") &&
+    r.route === leg.routeShortName);
+  await Promise.all(cands.map(async r => {
+    const svc = r.service_type ?? r.svc;
+    const rKey = `${co || ""}|${r.route}|${r.bound}|${svc}`;
+    try {
+      if (!routeCache[rKey]) routeCache[rKey] = await routeStopList(co, r.route, r.bound, svc, r);
+    } catch { return; }
+    const list = routeCache[rKey];
+    let bi = -1, ai = -1, bd = 1e9, ad = 1e9;
+    list.forEach((st, i) => {
+      if (!isFinite(st.lat) || !isFinite(st.long)) return;
+      const d1 = haversine(leg.from.lat, leg.from.lon, st.lat, st.long);
+      if (d1 < bd) { bd = d1; bi = i; }
+      const d2 = haversine(leg.to.lat, leg.to.lon, st.lat, st.long);
+      if (d2 < ad) { ad = d2; ai = i; }
+    });
+    if (bi < 0 || ai < 0 || bd > 300 || ad > 300) return;
+    const score = bd + ad + (ai > bi ? 0 : 10000); // prefer right direction
+    if (!best || score < best.score)
+      best = { score, dest: r.dest_tc, board: list[bi].name, alight: list[ai].name };
+  }));
+  const zh = best ? { dest: best.dest, board: best.board, alight: best.alight } : null;
+  planZhCache.set(key, zh);
+  return zh;
+}
+async function enrichPlanNames(its) {
+  const legs = its.flatMap(it => it.legs.filter(l => l.mode !== "WALK" && !l._zh));
+  if (!legs.length) return;
+  let changed = false;
+  const jobs = legs.map(async l => {
+    try { const zh = await resolveLegZh(l); if (zh) { l._zh = zh; changed = true; } }
+    catch { /* keep English */ }
+  });
+  await Promise.race([Promise.all(jobs),
+    new Promise(res => setTimeout(res, 3000))]);
+  if (!changed || view.name !== "plan" || !planState.results) return;
+  const box = $("#planResults");
+  if (box) { box.innerHTML = planResultsHTML(); bindPlanLegs($("#view")); }
 }
 const AGENCY_CO = { KMB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
