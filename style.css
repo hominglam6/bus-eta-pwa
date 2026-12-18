@@ -152,3 +152,10 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .briefWalk{color:#3c4043}
 .briefWalk sub{font-size:13px;font-weight:600;margin-left:-3px}
 .planDep{color:#5f6368;font-size:15.5px;padding:2px 0 4px;line-height:1.5}
+
+.planBrief{gap:4px}
+.briefSeg{gap:3px}
+.briefIcon{width:18px;height:18px}
+.planRoute.briefChip{min-width:0;padding:1px 7px;font-size:14.5px}
+.briefWalk sub{font-size:12px}
+.briefArrow{font-size:13px}
