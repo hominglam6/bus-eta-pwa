@@ -797,9 +797,13 @@ async function geocode(q) {
   const p = await fetchJSON("https://photon.komoot.io/api/?limit=6" +
     `&bbox=113.8,22.15,114.45,22.6&q=${encodeURIComponent(q)}`);
   const seen = new Set();
+  // Photon HK names are bilingual ("新屯門中心 Sun Tuen Mun Centre"):
+  // keep the Chinese part only, relatives may not read English.
+  const zh = t => { const m = t && t.match(/^[\u3400-\u9fff][^A-Za-z]*/);
+    return m ? m[0].trim() : t; };
   return (p.features || []).map(f => ({
     label: [f.properties.name, f.properties.district, f.properties.street]
-      .filter(Boolean).join(", "),
+      .map(zh).filter(Boolean).join("，"),
     lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }))
     .filter(h => h.label && !seen.has(h.label) && seen.add(h.label));
 }
