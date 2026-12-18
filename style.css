@@ -100,6 +100,9 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 
 /* planner */
 .planBox{padding:12px 12px 4px}
+.planTop{display:flex;gap:10px;align-items:stretch}
+.planFields{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:center}
+.planSide{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .planField{position:relative;display:flex;align-items:center;gap:10px}
 .planDot{flex:0 0 14px;width:14px;height:14px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px #cfd8dc}
 .planDot.from{background:#1a73e8}.planDot.to{background:#d9232e}

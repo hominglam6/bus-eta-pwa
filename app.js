@@ -809,7 +809,6 @@ function planFieldHTML(which, label) {
     <span class="planDot ${which}"></span>
     <input class="planInput" id="plan-${which}" placeholder="${label}：打地名，例如 尖沙咀碼頭"
       value="${esc(which === "from" ? planState.fromQ : planState.toQ)}" autocomplete="off">
-    ${which === "from" ? `<button class="planLoc" id="plan-loc" title="用我現在位置">◎ 現在位置</button>` : ""}
     <div class="planSugg" id="sugg-${which}" hidden></div></div>`;
 }
 function renderPlan() {
@@ -817,9 +816,16 @@ function renderPlan() {
   const el = $("#view");
   el.innerHTML = `
     <div class="planBox">
-      ${planFieldHTML("from", "起點")}
-      <div class="planSwapRow"><button id="plan-swap" class="planSwap" aria-label="調換起點終點">⇅</button></div>
-      ${planFieldHTML("to", "終點")}
+      <div class="planTop">
+        <div class="planFields">
+          ${planFieldHTML("from", "起點")}
+          ${planFieldHTML("to", "終點")}
+        </div>
+        <div class="planSide">
+          <button id="plan-swap" class="planSwap" aria-label="調換起點終點">⇅</button>
+          <button class="planLoc" id="plan-loc" title="用我現在位置">◎ 現在位置</button>
+        </div>
+      </div>
       <button id="plan-go" class="planGo" ${planState.loading ? "disabled" : ""}>
         ${planState.loading ? "搵緊路線…" : "搜尋巴士路線"}</button>
     </div>
