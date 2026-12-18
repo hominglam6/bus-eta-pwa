@@ -1094,11 +1094,11 @@ async function planSearch() {
       if (items.length) {
         d.nextMins = Math.max(0, etaMinutes(items[0].ts, Date.now()));
         d.totalMins += Math.min(d.nextMins, 30);
-      } else { d.noEta = true; d.totalMins += 15; } // special/no service now: rank lower
+      } else d.noEta = true; // special/no service now: hidden below
     } catch { /* ETA optional on planner card */ }
   }));
   const merged = [
-    ...direct.map(d => ({ ...d, sortMins: d.totalMins })),
+    ...direct.filter(d => !d.noEta).map(d => ({ ...d, sortMins: d.totalMins })),
     ...its.map(it => ({ kind: "itin", it, sortMins: it.duration / 60 })),
   ].sort((a, b) => a.sortMins - b.sortMins).slice(0, 8);
   planState.results = merged.length ? merged : null;
