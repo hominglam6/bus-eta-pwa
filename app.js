@@ -788,7 +788,7 @@ function renderStop() {
    is chosen as origin, that coordinate is part of the search query. */
 const PLAN_API = "https://api.transitous.org/api/v1/plan";
 let planState = { from: null, to: null, fromQ: "", toQ: "", pinFor: "to",
-                  results: null, error: "", loading: false };
+                  results: null, error: "", loading: false, openIdx: -1 };
 let planMap = null, planMarkers = {};
 const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
   { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
@@ -1062,6 +1062,7 @@ async function planSearch() {
     ...its.map(it => ({ kind: "itin", it, sortMins: it.duration / 60 })),
   ].sort((a, b) => a.sortMins - b.sortMins).slice(0, 8);
   planState.results = merged.length ? merged : null;
+  planState.openIdx = -1;
   if (!merged.length)
     planState.error = transitousOk
       ? "搵唔到巴士路線，試下將起點／終點揀近大路少少。"
@@ -1094,23 +1095,43 @@ function planBusRowsHTML(o) {
     planRowHTML("", "", `${esc(o.board)} 上車`) +
     planRowHTML(o.tAlight, "", `${esc(o.alight)} 落車`);
 }
+
+function planBriefHTML(items) {
+  // items: [{walk:mins} | {route}] -> one-line left-to-right summary
+  return `<div class="planBrief">` + items.map(it => it.route
+    ? `<span class="planRoute briefChip">${esc(it.route)}</span>`
+    : `<span class="briefWalk">🚶${it.walk}′</span>`)
+    .join(`<span class="briefArrow">›</span>`) + `</div>`;
+}
+function planCardHTML(idx, head, brief, body) {
+  const open = planState.openIdx === idx;
+  return `<div class="planCard">
+    <button class="planHeadBtn" data-plan-toggle="${idx}">
+      <span class="planHead">${head}</span>
+      <span class="planToggle">${open ? "收起 ▴" : "詳情 ▾"}</span></button>
+    ${brief}
+    ${open ? `<div class="planBody">${body}</div>` : ""}
+  </div>`;
+}
 function directCardHTML(d, idx) {
   const walk = m => Math.max(1, Math.round(m / 80));
   const next = d.nextMins != null
     ? `下一班<br>${d.nextMins < 1 ? "即將到站" : d.nextMins + " 分鐘"}`
     : d.noEta ? "暫時未有<br>班次" : "";
-  return `
-    <div class="planCard">
-      <div class="planHead"><span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
-        <span class="planTransfers">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span></div>
-      ${planWalkRowHTML("", walk(d.walkFromM), `去 ${esc(d.board.name)}`,
-        `<span class="sub">約 ${Math.round(d.walkFromM)} 米</span>`)}
-      <button class="planLeg bus" data-direct="${idx}">${planBusRowsHTML({
+  const body =
+      planWalkRowHTML("", walk(d.walkFromM), `去 ${esc(d.board.name)}`,
+        `<span class="sub">約 ${Math.round(d.walkFromM)} 米</span>`) +
+      `<button class="planLeg bus" data-direct="${idx}">${planBusRowsHTML({
         route: d.route, dest: d.dest, board: d.board.name, alight: d.alight.name,
-        tBoard: next, tAlight: "", sub: `${d.stopsBetween} 個站` })}</button>
-      ${planWalkRowHTML("", walk(d.walkToM), "到終點",
-        `<span class="sub">約 ${Math.round(d.walkToM)} 米</span>`)}
-    </div>`;
+        tBoard: next, tAlight: "", sub: `${d.stopsBetween} 個站` })}</button>` +
+      planWalkRowHTML("", walk(d.walkToM), "到終點",
+        `<span class="sub">約 ${Math.round(d.walkToM)} 米</span>`);
+  return planCardHTML(idx,
+    `<span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
+     <span class="planTransfers">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span>`,
+    planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route },
+                   { walk: walk(d.walkToM) }]),
+    body);
 }
 function itinLegHTML(l, li, idx, legs) {
   if (l.mode === "WALK") {
@@ -1130,13 +1151,16 @@ function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
   if (!planState.results) return "";
   return (planState.note ? `<p class="hint">${esc(planState.note)}</p>` : "") +
-    planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx) : `
-    <div class="planCard">
-      <div class="planHead"><span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
-        <span class="planTimes">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)}</span>
-        <span class="planTransfers">${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span></div>
-      ${r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join("")}
-    </div>`).join("") +
+    planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx)
+      : planCardHTML(idx,
+        `<span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
+         <span class="planTimes">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)}</span>
+         <span class="planTransfers">${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span>`,
+        planBriefHTML(r.it.legs.map(l => l.mode === "WALK"
+          ? { walk: Math.max(1, Math.round(l.duration / 60)) }
+          : { route: l.routeShortName || "" })),
+        r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join(""))
+    ).join("") +
     `<p class="planNote" style="padding:4px 14px 14px">「直達」卡係用手機入面九巴／港鐵巴士站數據即時計（時間係估算，下一班係即時 ETA）；
      其餘方案由 Transitous 按時間表推算，唔係即時到站。Transitous 數據可能漏咗部分營運商（例如港鐵接駁巴士），
      所以直達路線會另外補上；城巴／嶼巴直達未必齊。撳巴士嗰行可以開路線頁睇即時 ETA。</p>`;
@@ -1196,6 +1220,12 @@ async function enrichPlanNames(its) {
 }
 const AGENCY_CO = { KMB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
+  el.querySelectorAll("[data-plan-toggle]").forEach(b => b.onclick = () => {
+    const i = +b.dataset.planToggle;
+    planState.openIdx = planState.openIdx === i ? -1 : i;
+    const box = $("#planResults");
+    if (box) { box.innerHTML = planResultsHTML(); bindPlanLegs(el); }
+  });
   el.querySelectorAll("[data-direct]").forEach(b => b.onclick = () => {
     const d = planState.results[+b.dataset.direct];
     go({ name: "route", co: d.co, route: d.route, bound: d.bound,
