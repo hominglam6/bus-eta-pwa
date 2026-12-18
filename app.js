@@ -822,13 +822,13 @@ function renderPlan() {
       ${planFieldHTML("to", "終點")}
       <button id="plan-go" class="planGo" ${planState.loading ? "disabled" : ""}>
         ${planState.loading ? "搵緊路線…" : "搜尋巴士路線"}</button>
-      <p class="planNote">打地名、撳現在位置或者喺地圖篤位，揀好起點同終點再撳搜尋，就會出巴士路線。地名會傳去 Photon（Komoot）搵座標，起點同終點座標會傳去 Transitous 計路線，無追蹤。</p>
     </div>
     <div class="seg">
       <button id="pin-from" class="${planState.pinFor === "from" ? "active" : ""}">地圖撳位定起點</button>
       <button id="pin-to" class="${planState.pinFor === "to" ? "active" : ""}">地圖撳位定終點</button></div>
     <div class="mapWrap"><div id="planMap"></div></div>
-    <div id="planResults">${planResultsHTML()}</div>`;
+    <div id="planResults">${planResultsHTML()}</div>
+    <p class="planNote" style="padding:4px 14px 14px">地名會傳去 Photon（Komoot）搵座標，起點同終點座標會傳去 Transitous 計路線，無追蹤。</p>`;
   bindPlanField("from"); bindPlanField("to");
   $("#plan-swap").onclick = () => {
     [planState.from, planState.to] = [planState.to, planState.from];
@@ -1080,7 +1080,7 @@ function directCardHTML(d, idx) {
 }
 function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
-  if (!planState.results) return `<p class="hint">揀好起點同終點，撳「搜尋巴士路線」。</p>`;
+  if (!planState.results) return "";
   return (planState.note ? `<p class="hint">${esc(planState.note)}</p>` : "") +
     planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx) : `
     <div class="planCard">
