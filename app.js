@@ -822,8 +822,8 @@ function renderPlan() {
           ${planFieldHTML("to", "終點")}
         </div>
         <div class="planSide">
-          <button id="plan-swap" class="planSwap" aria-label="調換起點終點">⇅</button>
           <button class="planLoc" id="plan-loc" title="用我現在位置">◎ 現在位置</button>
+          <button id="plan-swap" class="planSwap" aria-label="調換起點終點">⇅</button>
         </div>
       </div>
       <button id="plan-go" class="planGo" ${planState.loading ? "disabled" : ""}>
