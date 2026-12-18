@@ -1142,7 +1142,7 @@ function planBriefHTML(items) {
   // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary
   return `<div class="planBrief">` + items.map(it => it.route
     ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip">${esc(it.route)}</span></span>`
-    : `<span class="briefSeg briefWalk">${briefWalkIcon}<sub>${it.walk}</sub></span>`)
+    : `<span class="briefSeg briefWalk">${briefWalkIcon}<span class="briefWalkMins">${it.walk}</span></span>`)
     .join(`<span class="briefArrow">›</span>`) + `</div>`;
 }
 function planCardHTML(idx, head, brief, body, dep) {
