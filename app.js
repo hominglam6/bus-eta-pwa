@@ -794,7 +794,7 @@ const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
   { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
 
 async function geocode(q) {
-  const p = await fetchJSON("https://photon.komoot.io/api/?limit=6" +
+  const p = await fetchJSON("https://photon.komoot.io/api/?limit=6&lang=default" +
     `&bbox=113.8,22.15,114.45,22.6&q=${encodeURIComponent(q)}`);
   const seen = new Set();
   // Photon HK names are bilingual ("新屯門中心 Sun Tuen Mun Centre"):
