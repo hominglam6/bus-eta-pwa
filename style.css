@@ -183,3 +183,9 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .lettersArrow{color:#fff;font-size:13px;line-height:1;padding:2px 10px;opacity:.9}
 
 .favBar{background:#5f7a89;color:#fff;font-size:17px;padding:10px 14px}
+
+.planRoute.coKMB{background:#d9232e;color:#fff}
+.planRoute.coLWB{background:#f08c00;color:#fff}
+.planRoute.coCTB{background:#ffd400;color:#111}
+.planRoute.coNLB{background:#2e9e5b;color:#fff}
+.planRoute.coMTR{background:#005eb8;color:#fff}

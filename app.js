@@ -1145,7 +1145,7 @@ function planWalkRowHTML(time, mins, destText, extra) {
 }
 function planBusRowsHTML(o) {
   // o: {route, dest, board, alight, tBoard, tAlight, sub}
-  const chip = `<span class="planRoute">${esc(o.route)}</span>`;
+  const chip = `<span class="planRoute ${coClass(o.co, o.route)}">${esc(o.route)}</span>`;
   return planRowHTML(o.tBoard, chip,
       `<b>往 ${esc(o.dest)}</b>${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ""}`, true) +
     planRowHTML("", "", `${esc(o.board)} 上車`) +
@@ -1154,10 +1154,24 @@ function planBusRowsHTML(o) {
 
 const briefBusIcon = `<svg class="briefIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg>`;
 const briefWalkIcon = `<svg class="briefIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2V9.8l1.8-.9"/></svg>`;
+
+/* Operator colours like Google Maps, so same-company legs (where
+   interchange discounts may apply) are easy to spot. */
+const LWB_ROUTES = new Set(("A31 A32 A33 A33X A36 A37 A38 A41 A41P A43 A43P A46 A47X " +
+  "E31 E32 E32A E33 E33P E36 E36A E36C E36P E36S E37 E37C E41 E42 E42C E42P E43 " +
+  "NA31 NA32 NA33 NA36 NA37 NA38 NA40 NA41 NA43 NA47 NA47X NE31 NE32 NE33 NE36 NE37 NE38 NE40 NE41 NE43 " +
+  "R8 R33 R42 S1 S64 S64C S64P S64X X1 X33 X36 X40 X41 X43 X47").split(" "));
+function coClass(co, route) {
+  if (co === "CTB") return "coCTB";
+  if (co === "NLB") return "coNLB";
+  if (co === "MTR") return "coMTR";
+  if (co === "LWB" || (!co && LWB_ROUTES.has(route))) return "coLWB";
+  return "coKMB";
+}
 function planBriefHTML(items) {
   // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary
   return `<div class="planBrief">` + items.map(it => it.route
-    ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip">${esc(it.route)}</span></span>`
+    ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip ${coClass(it.co, it.route)}">${esc(it.route)}</span></span>`
     : `<span class="briefSeg briefWalk">${briefWalkIcon}<span class="briefWalkMins">${it.walk}</span></span>`)
     .join(`<span class="briefArrow">›</span>`) + `</div>`;
 }
@@ -1182,7 +1196,7 @@ function directCardHTML(d, idx) {
       planWalkRowHTML("", walk(d.walkFromM), `去 ${esc(d.board.name)}`,
         `<span class="sub">約 ${Math.round(d.walkFromM)} 米</span>`) +
       `<button class="planLeg bus" data-direct="${idx}">${planBusRowsHTML({
-        route: d.route, dest: d.dest, board: d.board.name, alight: d.alight.name,
+        route: d.route, co: d.co, dest: d.dest, board: d.board.name, alight: d.alight.name,
         tBoard: next, tAlight: "", sub: `${d.stopsBetween} 個站` })}</button>` +
       planWalkRowHTML("", walk(d.walkToM), "到終點",
         `<span class="sub">約 ${Math.round(d.walkToM)} 米</span>`);
@@ -1193,7 +1207,7 @@ function directCardHTML(d, idx) {
   return planCardHTML(idx,
     `<span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
      <span class="planSub">${clock(depT)} – ${clock(arrT)} · 直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}${d.fare ? ` · 總車資 ${fmtFare(d.fare)}` : ""}</span>`,
-    planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route },
+    planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route, co: d.co },
                    { walk: walk(d.walkToM) }]),
     body,
     d.nextMins != null
@@ -1210,7 +1224,7 @@ function itinLegHTML(l, li, idx, legs) {
   }
   const zh = l._zh || {};
   return `<button class="planLeg bus" data-leg="${idx}|${li}">${planBusRowsHTML({
-    route: l.routeShortName || "", dest: zh.dest || l.headsign || "",
+    route: l.routeShortName || "", co: l.agencyId, dest: zh.dest || l.headsign || "",
     board: zh.board || l.from.name, alight: zh.alight || l.to.name,
     tBoard: planClock(l.startTime), tAlight: planClock(l.endTime) })}</button>`;
 }
@@ -1230,7 +1244,7 @@ function planResultsHTML() {
          <span class="planSub">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)} · ${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}${itinFareText(r.it)}</span>`,
         planBriefHTML(r.it.legs.map(l => l.mode === "WALK"
           ? { walk: Math.max(1, Math.round(l.duration / 60)) }
-          : { route: l.routeShortName || "" })),
+          : { route: l.routeShortName || "", co: l.agencyId })),
         r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join(""),
         (() => { const f = r.it.legs.find(l => l.mode !== "WALK");
           return f ? `預定開出時間：${planClock(f.startTime)} 由${esc((f._zh && f._zh.board) || f.from.name)}開出` : ""; })())
