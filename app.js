@@ -1177,7 +1177,7 @@ function coClass(co, route) {
   if (co === "CTB") return "coCTB";
   if (co === "NLB") return "coNLB";
   if (co === "MTR") return "coMTR";
-  if (co === "LWB" || (!co && LWB_ROUTES.has(route))) return "coLWB";
+  if (co === "LWB" || ((co === "KMB" || !co) && LWB_ROUTES.has(route))) return "coLWB";
   return "coKMB";
 }
 function planBriefHTML(items) {
