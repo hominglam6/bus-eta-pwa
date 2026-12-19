@@ -1292,7 +1292,7 @@ async function enrichPlanNames(its) {
   const box = $("#planResults");
   if (box) { box.innerHTML = planResultsHTML(); bindPlanLegs($("#view")); }
 }
-const AGENCY_CO = { KMB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
+const AGENCY_CO = { KMB: undefined, LWB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
   el.querySelectorAll("[data-plan-toggle]").forEach(b => b.onclick = () => {
     const i = +b.dataset.planToggle;
