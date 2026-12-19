@@ -833,7 +833,7 @@ function renderStop() {
 const PLAN_API = "https://api.transitous.org/api/v1/plan";
 let planState = { from: null, to: null, fromQ: "", toQ: "", pinFor: "to",
                   results: null, error: "", loading: false, openIdx: -1 };
-let planMap = null, planMarkers = {};
+let planMap = null, planMarkers = {}, planMapView = null;
 const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
   { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
 
@@ -887,7 +887,7 @@ function renderPlan() {
   $("#plan-swap").onclick = () => {
     [planState.from, planState.to] = [planState.to, planState.from];
     [planState.fromQ, planState.toQ] = [planState.toQ, planState.fromQ];
-    renderPlan();
+    planMapView = null; renderPlan();
   };
   $("#pin-from").onclick = () => { planState.pinFor = "from"; renderPlan(); };
   $("#pin-to").onclick = () => { planState.pinFor = "to"; renderPlan(); };
@@ -897,7 +897,7 @@ function renderPlan() {
     navigator.geolocation.getCurrentPosition(pos => {
       planState.from = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: "我現在位置" };
       planState.fromQ = "我現在位置"; userPos = planState.from;
-      renderPlan();
+      planMapView = null; renderPlan();
     }, () => toast("攞唔到定位，請打地名或者用地圖揀位"),
     { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
   };
@@ -925,7 +925,7 @@ function bindPlanField(which) {
         sugg.querySelectorAll("[data-hit]").forEach(b => b.onclick = () => {
           const h = hits[+b.dataset.hit];
           planState[which] = h; planState[which + "Q"] = h.label.split(",")[0];
-          sugg.hidden = true; renderPlan();
+          sugg.hidden = true; planMapView = null; renderPlan();
         });
       } catch {
         sugg.innerHTML = `<div class="planNoHit">地名搜尋暫時用唔到，請用地圖撳位</div>`;
@@ -949,10 +949,14 @@ function initPlanMap() {
         { permanent: true, direction: "top", interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
     pts.push([p.lat, p.lon]);
   }
-  if (pts.length > 1) planMap.fitBounds(pts, { padding: [40, 40] });
+  if (planMapView) planMap.setView(planMapView.center, planMapView.zoom);
+  else if (pts.length > 1) planMap.fitBounds(pts, { padding: [40, 40] });
   else if (pts.length) planMap.setView(pts[0], 15);
   else if (userPos) planMap.setView([userPos.lat, userPos.lon], 14);
   else planMap.setView([22.32, 114.17], 11);
+  planMap.on("moveend", () => {
+    planMapView = { center: planMap.getCenter(), zoom: planMap.getZoom() };
+  });
   planMap.on("click", e => {
     const which = planState.pinFor;
     planState[which] = { lat: e.latlng.lat, lon: e.latlng.lng, label: "地圖揀位" };
