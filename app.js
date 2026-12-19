@@ -981,12 +981,12 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
   const rideMins = (stopsBetween, straightM) =>
     Math.max(2, stopsBetween * 1.1, straightM / 450);
   const out = [];
-  const consider = (co, route, bound, svc, dest, board, alight, stopsBetween) => {
+  const consider = (co, route, bound, svc, dest, board, alight, stopsBetween, fare) => {
     if (!board || !alight || board.stop === alight.stop || stopsBetween < 1) return;
     const straight = planDistM(board.lat, board.long, alight.lat, alight.long);
     if (straight < 250 && stopsBetween < 2) return;
     const ride = rideMins(stopsBetween, straight);
-    out.push({ kind: "direct", co, route, bound, svc, dest, board, alight,
+    out.push({ kind: "direct", co, route, bound, svc, dest, board, alight, fare,
       stopsBetween, walkFromM: board.dist, walkToM: alight.dist, rideMins: ride,
       totalMins: walkMins(board.dist) + ride + walkMins(alight.dist) });
   };
@@ -1008,7 +1008,7 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
       });
     });
     if (best) consider("MTR", r.route, r.bound, r.svc, r.dest_tc,
-      best.board, best.alight, best.j - best.i);
+      best.board, best.alight, best.j - best.i, parseFloat(r.fare) || null);
   }
   // KMB/LWB: seed route = ordered stop codes; nearby catalogue stops give
   // code -> actual stop. Stops without a code (13.8%) can't be matched.
@@ -1035,13 +1035,14 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
           if (j <= i) return;
           const alight = toCodes.get(code2); if (!alight) return;
           const score = board.dist + alight.dist + (j - i) * 60;
-          if (!best || score < best.score) best = { score, board, alight, n: j - i };
+          if (!best || score < best.score) best = { score, board, alight, n: j - i, i };
         });
       });
       if (best) {
         const [route, bound, svc] = key.split("|");
+        const fares = (v.f || "").split(",");
         consider(undefined, route, bound, svc, (src.kmbDest || {})[key] || "",
-          best.board, best.alight, best.n);
+          best.board, best.alight, best.n, parseFloat(fares[best.i]) || null);
       }
     }
   }
@@ -1164,6 +1165,7 @@ function planCardHTML(idx, head, brief, body, dep) {
     ${open ? `<div class="planBody">${body}</div>` : ""}
   </div>`;
 }
+const fmtFare = f => "$" + (Math.round(f * 10) / 10).toFixed(1).replace(/\.0$/, "");
 function directCardHTML(d, idx) {
   const walk = m => Math.max(1, Math.round(m / 80));
   const next = d.nextMins != null
@@ -1179,7 +1181,7 @@ function directCardHTML(d, idx) {
         `<span class="sub">約 ${Math.round(d.walkToM)} 米</span>`);
   return planCardHTML(idx,
     `<span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
-     <span class="planSub">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}</span>`,
+     <span class="planSub">直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}${d.fare ? ` · 總車資 ${fmtFare(d.fare)}` : ""}</span>`,
     planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route },
                    { walk: walk(d.walkToM) }]),
     body,
@@ -1201,6 +1203,14 @@ function itinLegHTML(l, li, idx, legs) {
     board: zh.board || l.from.name, alight: zh.alight || l.to.name,
     tBoard: planClock(l.startTime), tAlight: planClock(l.endTime) })}</button>`;
 }
+function itinFareText(it) {
+  const legs = it.legs.filter(l => l.mode !== "WALK");
+  const fares = legs.map(l => l._zh && l._zh.fare);
+  if (!fares.some(f => f)) return "";
+  const total = fares.reduce((a, f) => a + (f || 0), 0);
+  // Citybus open data has no fares: total is a floor when a leg is missing.
+  return ` · 總車資 ${fmtFare(total)}${fares.some(f => !f) ? " 起" : ""}`;
+}
 function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
   if (!planState.results) return "";
@@ -1208,7 +1218,7 @@ function planResultsHTML() {
     planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx)
       : planCardHTML(idx,
         `<span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
-         <span class="planSub">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)} · ${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}</span>`,
+         <span class="planSub">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)} · ${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}${itinFareText(r.it)}</span>`,
         planBriefHTML(r.it.legs.map(l => l.mode === "WALK"
           ? { walk: Math.max(1, Math.round(l.duration / 60)) }
           : { route: l.routeShortName || "" })),
@@ -1253,9 +1263,9 @@ async function resolveLegZh(leg) {
     if (bi < 0 || ai < 0 || bd > 300 || ad > 300) return;
     const score = bd + ad + (ai > bi ? 0 : 10000); // prefer right direction
     if (!best || score < best.score)
-      best = { score, dest: r.dest_tc, board: list[bi].name, alight: list[ai].name };
+      best = { score, dest: r.dest_tc, board: list[bi].name, alight: list[ai].name, fare: parseFloat(list[bi].fare) || null };
   }));
-  const zh = best ? { dest: best.dest, board: best.board, alight: best.alight } : null;
+  const zh = best ? { dest: best.dest, board: best.board, alight: best.alight, fare: best.fare } : null;
   planZhCache.set(key, zh);
   return zh;
 }
