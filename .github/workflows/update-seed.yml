@@ -2,8 +2,17 @@ name: Update seed data
 
 on:
   schedule:
-    # Every 3 months: 1 Jan / 1 Apr / 1 Jul / 1 Oct, 04:00 HKT (20:00 UTC prev day)
-    - cron: "0 20 31 12,3,6,9 *"
+    # Roughly every 45 days, 04:00 HKT (20:00 UTC previous day).
+    # Under 60 days so GitHub does not disable the schedule for inactivity.
+    - cron: "0 20 31 12 *"   # 1 Jan HKT
+    - cron: "0 20 14 2 *"    # 15 Feb HKT
+    - cron: "0 20 31 3 *"    # 1 Apr HKT
+    - cron: "0 20 15 5 *"    # 16 May HKT
+    - cron: "0 20 29 6 *"    # 30 Jun HKT
+    - cron: "0 20 13 8 *"    # 14 Aug HKT
+    - cron: "0 20 27 9 *"    # 28 Sep HKT
+    - cron: "0 20 11 11 *"   # 12 Nov HKT
+    - cron: "0 20 26 12 *"   # 27 Dec HKT
   workflow_dispatch:
 
 permissions:
