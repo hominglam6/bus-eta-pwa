@@ -886,7 +886,7 @@ function renderPlan() {
       <button id="pin-to" class="${planState.pinFor === "to" ? "active" : ""}">地圖撳位定終點</button></div>
     <div class="mapWrap"><div id="planMap"></div></div>
     <div id="planResults">${planResultsHTML()}</div>
-    <p class="planNote" style="padding:4px 14px 14px">地名會傳去 Photon（Komoot）搵座標，起點同終點座標會傳去 Transitous 計路線，無追蹤。</p>`;
+    <p class="planNote" style="padding:4px 14px 14px">地名會傳去 Photon（Komoot）搵座標，起點同終點座標會傳去 Transitous 計路線，無追蹤。同色路線可能有轉乘優惠，總車資未計優惠。</p>`;
   bindPlanField("from"); bindPlanField("to");
   $("#plan-swap").onclick = () => {
     [planState.from, planState.to] = [planState.to, planState.from];
