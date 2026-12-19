@@ -886,7 +886,7 @@ function renderPlan() {
       <button id="pin-to" class="${planState.pinFor === "to" ? "active" : ""}">地圖撳位定終點</button></div>
     <div class="mapWrap"><div id="planMap"></div></div>
     <div id="planResults">${planResultsHTML()}</div>
-    <p class="planNote" style="padding:4px 14px 14px">地名會傳去 Photon（Komoot）搵座標，起點同終點座標會傳去 Transitous 計路線，無追蹤。同色路線可能有轉乘優惠，總車資未計優惠。</p>`;
+    <p class="planNote" style="padding:4px 14px 14px">時間同車資都係估算，撳入路線可以睇即時到站。同色路線可能有轉乘優惠，總車資未計優惠。地名會傳去 Photon（Komoot）搵座標，起點同終點座標會傳去 Transitous 計路線，無追蹤。</p>`;
   bindPlanField("from"); bindPlanField("to");
   $("#plan-swap").onclick = () => {
     [planState.from, planState.to] = [planState.to, planState.from];
@@ -1248,10 +1248,7 @@ function planResultsHTML() {
         r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join(""),
         (() => { const f = r.it.legs.find(l => l.mode !== "WALK");
           return f ? `預定開出時間：${planClock(f.startTime)} 由${esc((f._zh && f._zh.board) || f.from.name)}開出` : ""; })())
-    ).join("") +
-    `<p class="planNote" style="padding:4px 14px 14px">「直達」卡係用手機入面九巴／港鐵巴士站數據即時計（時間係估算，下一班係即時 ETA）；
-     其餘方案由 Transitous 按時間表推算，唔係即時到站。Transitous 數據可能漏咗部分營運商（例如港鐵接駁巴士），
-     所以直達路線會另外補上；城巴／嶼巴直達未必齊。撳巴士嗰行可以開路線頁睇即時 ETA。</p>`;
+    ).join("");
 }
 /* Chinese names for Transitous legs: match the leg's boarding/alighting
    coordinates against our own route stop lists (routeStopList, cached in
