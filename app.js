@@ -841,6 +841,12 @@ let planMap = null, planMarkers = {}, planMapView = null;
 const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
   { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
 
+/* Popular places Photon ranks poorly (typing 機場 never surfaces the
+   terminals), kept locally and shown first in suggestions. */
+const COMMON_PLACES = [
+  { label: "機場一號客運大樓", keys: "機場一號客運大樓 1號客運大樓 T1", lat: 22.31586, lon: 113.93592 },
+  { label: "機場二號客運大樓", keys: "機場二號客運大樓 2號客運大樓 T2", lat: 22.31633, lon: 113.93795 },
+];
 async function geocode(q, retried) {
   const p = await fetchJSON("https://photon.komoot.io/api/?limit=6&lang=default" +
     `&bbox=113.8,22.15,114.45,22.6&q=${encodeURIComponent(q)}`);
@@ -924,7 +930,9 @@ function bindPlanField(which) {
     if (q.length < 2) { sugg.hidden = true; return; }
     timer = setTimeout(async () => {
       try {
-        const hits = await geocode(q);
+        const local = COMMON_PLACES.filter(p => p.keys.includes(q));
+        const hits = [...local, ...(await geocode(q))
+          .filter(h => !local.some(p => p.label.endsWith(h.label.split("，")[0])))];
         if (input.value.trim() !== q) return;
         sugg.innerHTML = hits.length
           ? hits.map((h, i) => `<button data-hit="${i}">${esc(h.label)}</button>`).join("")
