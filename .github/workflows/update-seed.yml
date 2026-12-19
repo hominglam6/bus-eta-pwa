@@ -1,0 +1,47 @@
+name: Update seed data
+
+on:
+  schedule:
+    # Every 3 months: 1 Jan / 1 Apr / 1 Jul / 1 Oct, 04:00 HKT (20:00 UTC prev day)
+    - cron: "0 20 31 12,3,6,9 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Regenerate KMB stop codes and fares
+        run: python3 tools/generate-seed.py
+      - name: Regenerate MTR feeder routes
+        run: python3 tools/generate-mtr-seed.py
+      - name: Sanity check (fail instead of committing a broken seed)
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          seed = json.load(open("data/stop-codes.json", encoding="utf-8"))
+          mtr = json.load(open("data/mtr-bus.json", encoding="utf-8"))
+          print("kmb routes", len(seed["routes"]), "coded stops", len(seed["stops"]))
+          print("mtr route-directions", len(mtr["routes"]))
+          if len(seed["routes"]) < 1400 or len(seed["stops"]) < 5000:
+              sys.exit("KMB seed looks incomplete, not committing")
+          if len(mtr["routes"]) < 40:
+              sys.exit("MTR seed looks incomplete, not committing")
+          PY
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/stop-codes.json data/mtr-bus.json
+          if git diff --cached --quiet; then
+            echo "No seed changes."
+          else
+            git commit -m "chore: quarterly seed update"
+            git push
+          fi
