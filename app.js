@@ -37,7 +37,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ---------- state ---------- */
-let routes = [], stops = new Map(), seed = { routes: {}, stops: {} };
+let routes = [], stops = new Map(), seed = { routes: {}, stops: {} }, ctbFares = {};
 let extraRoutes = [], mtrStops = new Map(); // MTR feeder / Citybus / NLB
 const allRoutes = () => routes.concat(extraRoutes);
 const findRoute = (co, route, bound, svc) => allRoutes().find(r =>
@@ -102,6 +102,7 @@ async function loadCatalogue() {
     cacheSet("catalogue", { ts: Date.now(), routes, stops: [...stops] });
   }
   try { seed = await fetchJSON("data/stop-codes.json"); } catch { /* codes optional */ }
+  try { ctbFares = (await fetchJSON("data/ctb-fares.json")).routes || {}; } catch { /* fares optional */ }
   await loadExtraRoutes();
 }
 async function loadExtraRoutes() {
@@ -378,13 +379,16 @@ async function routeStopList(co, route, bound, svc, info) {
     const word = bound === "I" ? "inbound" : "outbound";
     const rs = (await fetchJSON(`${CTB_API}/route-stop/CTB/${route}/${word}`)).data
       .sort((a, b) => a.seq - b.seq);
-    return Promise.all(rs.map(async x => {
+    const fares = ctbFares[`${route}|${bound}`];
+    const useFares = fares && fares.length === rs.length ? fares : null;
+    return Promise.all(rs.map(async (x, i) => {
       if (!ctbStopCache[x.stop]) {
         try { ctbStopCache[x.stop] = (await fetchJSON(`${CTB_API}/stop/${x.stop}`)).data; }
         catch { ctbStopCache[x.stop] = { stop: x.stop, name_tc: x.stop }; }
       }
       const st = ctbStopCache[x.stop];
-      return { stop: x.stop, name: st.name_tc, lat: +st.lat, long: +st.long };
+      return { stop: x.stop, name: st.name_tc, lat: +st.lat, long: +st.long,
+        fare: useFares ? useFares[i] : null };
     }));
   }
   if (co === "NLB") {
@@ -1206,10 +1210,8 @@ function itinLegHTML(l, li, idx, legs) {
 function itinFareText(it) {
   const legs = it.legs.filter(l => l.mode !== "WALK");
   const fares = legs.map(l => l._zh && l._zh.fare);
-  if (!fares.some(f => f)) return "";
-  const total = fares.reduce((a, f) => a + (f || 0), 0);
-  // Citybus open data has no fares: total is a floor when a leg is missing.
-  return ` · 總車資 ${fmtFare(total)}${fares.some(f => !f) ? " 起" : ""}`;
+  if (!fares.length || fares.some(f => !f)) return ""; // no partial totals
+  return ` · 總車資 ${fmtFare(fares.reduce((a, f) => a + f, 0))}`;
 }
 function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
