@@ -1110,10 +1110,13 @@ async function planSearch() {
       } else d.noEta = true; // special/no service now: hidden below
     } catch { /* ETA optional on planner card */ }
   }));
+  // Sort by arrival time (earliest first), not journey duration: a
+  // longer ride leaving now can still arrive before a short one later.
+  const nowMs = Date.now();
   const merged = [
-    ...direct.filter(d => !d.noEta).map(d => ({ ...d, sortMins: d.totalMins })),
-    ...its.map(it => ({ kind: "itin", it, sortMins: it.duration / 60 })),
-  ].sort((a, b) => a.sortMins - b.sortMins).slice(0, 8);
+    ...direct.filter(d => !d.noEta).map(d => ({ ...d, arrMs: nowMs + d.totalMins * 60000 })),
+    ...its.map(it => ({ kind: "itin", it, arrMs: new Date(it.endTime).getTime() })),
+  ].sort((a, b) => a.arrMs - b.arrMs).slice(0, 8);
   planState.results = merged.length ? merged : null;
   planState.openIdx = -1;
   if (!merged.length)
