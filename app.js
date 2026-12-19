@@ -841,9 +841,13 @@ let planMap = null, planMarkers = {}, planMapView = null;
 const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
   { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
 
-async function geocode(q) {
+async function geocode(q, retried) {
   const p = await fetchJSON("https://photon.komoot.io/api/?limit=6&lang=default" +
     `&bbox=113.8,22.15,114.45,22.6&q=${encodeURIComponent(q)}`);
+  // Photon matches whole names: "機場一號客運大樓" finds nothing while
+  // "一號客運大樓" works, so retry dropping leading characters.
+  if (!(p.features || []).length && q.length > 4)
+    return geocode(q.slice(2), true);
   const seen = new Set();
   // Photon HK names are bilingual ("新屯門中心 Sun Tuen Mun Centre"):
   // keep the Chinese part only, relatives may not read English.
