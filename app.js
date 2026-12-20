@@ -1113,9 +1113,16 @@ async function planSearch() {
   // Next-bus wait for direct cards (live ETA), capped so search stays snappy.
   await Promise.all(direct.map(async d => {
     try {
-      const items = await Promise.race([
-        routeEta(d.board.stop, d.route, d.bound, d.svc, d.co),
+      // Same route may have several service types (different origins,
+      // e.g. 59M): check them all, one empty variant must not hide it.
+      const svcs = d.co ? [d.svc] : [...new Set(routes
+        .filter(r => r.route === d.route && r.bound === d.bound)
+        .map(r => r.service_type))];
+      const lists = await Promise.race([
+        Promise.all(svcs.map(svc =>
+          routeEta(d.board.stop, d.route, d.bound, svc, d.co).catch(() => []))),
         new Promise((_, rej) => setTimeout(rej, 4000))]);
+      const items = lists.flat().sort((a, b) => a.ts - b.ts);
       if (items.length) {
         d.nextMins = Math.max(0, etaMinutes(items[0].ts, Date.now()));
         d.totalMins += Math.min(d.nextMins, 30);
