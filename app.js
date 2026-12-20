@@ -1124,7 +1124,43 @@ async function planSearch() {
         Promise.all(svcs.map(svc =>
           routeEta(d.board.stop, d.route, d.bound, svc, d.co).catch(() => []))),
         new Promise((_, rej) => setTimeout(rej, 4000))]);
-      const items = lists.flat().sort((a, b) => a.ts - b.ts);
+      let items = lists.flat().sort((a, b) => a.ts - b.ts);
+      if (!items.length && !d.co) {
+        // Board stop may only be served by a special variant with no bus
+        // now (e.g. 59M at its special terminus): try the same route's
+        // other variants' stops near the origin before hiding the card.
+        const byCode = {};
+        for (const [stopId, code] of Object.entries(seed.stops || {}))
+          if (!byCode[code]) byCode[code] = stopId;
+        const alightCode = (seed.stops || {})[d.alight.stop];
+        const cand = new Map();
+        for (const svc of svcs) {
+          const codes = ((seed.routes[`${d.route}|${d.bound}|${svc}`] || {}).c || "").split(",");
+          const ai = codes.indexOf(alightCode);
+          codes.forEach((code, i) => {
+            if (ai >= 0 && i >= ai) return;
+            const stopId = byCode[code], st = stopId && stops.get(stopId);
+            if (!st || stopId === d.board.stop) return;
+            const dist = planDistM(from.lat, from.lon, +st.lat, +st.long);
+            if (dist <= 800 && !cand.has(stopId))
+              cand.set(stopId, { svc, dist, name: st.name_tc, lat: +st.lat, long: +st.long });
+          });
+        }
+        const near = [...cand.entries()].sort((a, b) => a[1].dist - b[1].dist).slice(0, 6);
+        const alt = await Promise.race([
+          Promise.all(near.map(([stopId, c]) =>
+            routeEta(stopId, d.route, d.bound, c.svc, d.co)
+              .then(list => list.map(it => ({ ...it, stopId, c }))).catch(() => []))),
+          new Promise((_, rej) => setTimeout(rej, 4000))]);
+        items = alt.flat().sort((a, b) => a.ts - b.ts);
+        if (items.length) {
+          const c = items[0].c;
+          d.totalMins += (c.dist - d.board.dist) / 80;
+          d.walkFromM = c.dist;
+          d.board = { stop: items[0].stopId, name: c.name, lat: c.lat, long: c.long, dist: c.dist };
+          d.svc = c.svc;
+        }
+      }
       if (items.length) {
         d.nextMins = Math.max(0, etaMinutes(items[0].ts, Date.now()));
         d.totalMins += Math.min(d.nextMins, 30);
