@@ -1152,7 +1152,11 @@ async function planSearch() {
             routeEta(stopId, d.route, d.bound, c.svc, d.co)
               .then(list => list.map(it => ({ ...it, stopId, c }))).catch(() => []))),
           new Promise((_, rej) => setTimeout(rej, 4000))]);
-        items = alt.flat().sort((a, b) => a.ts - b.ts);
+        // Pick by walk + wait, not just earliest bus: a farther stop
+        // with a bus now can still lose to a nearer stop.
+        items = alt.flat().sort((a, b) =>
+          (a.c.dist / 80 + Math.max(0, (a.ts - Date.now()) / 60000)) -
+          (b.c.dist / 80 + Math.max(0, (b.ts - Date.now()) / 60000)));
         if (items.length) {
           const c = items[0].c;
           d.totalMins += (c.dist - d.board.dist) / 80;
