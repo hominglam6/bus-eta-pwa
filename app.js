@@ -1067,7 +1067,9 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
     const k = `${d.co || ""}|${d.route}|${d.bound}`;
     if (!byRoute.has(k) || d.totalMins < byRoute.get(k).totalMins) byRoute.set(k, d);
   }
-  return [...byRoute.values()].sort((a, b) => a.totalMins - b.totalMins).slice(0, 6);
+  // Keep 12 candidates: no-service ones are hidden after the ETA check,
+  // so a top-6 cut here can drop a good route (e.g. 59M) entirely.
+  return [...byRoute.values()].sort((a, b) => a.totalMins - b.totalMins).slice(0, 12);
 }
 if (typeof module !== "undefined" && module.exports) {
   module.exports.findDirectRoutes = findDirectRoutes;
