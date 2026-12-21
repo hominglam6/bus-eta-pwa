@@ -1417,7 +1417,7 @@ function directCardHTML(d, idx) {
     { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
   return planCardHTML(idx,
     `<span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
-     <span class="planSub">${clock(depT)} – ${clock(arrT)} · 直達${d.co ? ` · ${CO_LABEL[d.co]}` : ""}${d.fare ? ` · 總車資 ${fmtFare(d.fare)}` : ""}</span>`,
+     <span class="planSub">${clock(depT)} – ${clock(arrT)} · 直達${d.fare ? ` · 總車資 ${fmtFare(d.fare)}` : ""}</span>`,
     planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route, co: d.co },
                    { walk: walk(d.walkToM) }]),
     body,
