@@ -1464,7 +1464,7 @@ function planResultsHTML() {
 /* Chinese names for Transitous legs: match the leg's boarding/alighting
    coordinates against our own route stop lists (routeStopList, cached in
    routeCache) and take the Chinese stop names + direction destination.
-   Runs after results render, capped at ~3s; English stays on any miss. */
+   Runs after results render; English stays on any miss. */
 const planZhCache = new Map();
 async function resolveLegZh(leg) {
   const co = AGENCY_CO[leg.agencyId];
@@ -1508,8 +1508,7 @@ async function enrichPlanNames(its) {
     try { const zh = await resolveLegZh(l); if (zh) { l._zh = zh; changed = true; } }
     catch { /* keep English */ }
   });
-  await Promise.race([Promise.all(jobs),
-    new Promise(res => setTimeout(res, 3000))]);
+  await Promise.all(jobs);
   if (!changed || view.name !== "plan" || !planState.results) return;
   const box = $("#planResults");
   if (box) { box.innerHTML = planResultsHTML(); bindPlanLegs($("#view")); }
