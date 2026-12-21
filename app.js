@@ -500,13 +500,42 @@ async function renderRoute() {
    Coordinates stay on the phone. Route map only starts watching if location
    permission is already granted, so no surprise prompt; tapping the locate
    button grants + starts it. */
-let liveWatchId = null, liveLine = null;
+let liveWatchId = null, liveLine = null, headingDeg = null, headingOn = false;
+function meIcon() {
+  return L.divIcon({ className: "meWrap", iconSize: [60, 60], iconAnchor: [30, 30],
+    html: `<div class="meCone" style="transform:rotate(${headingDeg ?? 0}deg);opacity:${headingDeg === null ? 0 : 1}"></div><div class="meDot"></div>` });
+}
+function onHeading(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading;
+  else if (e.absolute && typeof e.alpha === "number") h = 360 - e.alpha;
+  if (h === null) return;
+  const scr = (screen.orientation && screen.orientation.angle) || 0;
+  h = (h + scr) % 360;
+  if (headingDeg === null) headingDeg = h;
+  else { // smooth, handling the 359->0 wrap
+    let d = ((h - headingDeg + 540) % 360) - 180;
+    headingDeg = (headingDeg + d * 0.25 + 360) % 360;
+  }
+  document.querySelectorAll(".meCone").forEach(el => {
+    el.style.transform = `rotate(${headingDeg}deg)`; el.style.opacity = 1;
+  });
+}
+function startHeading() {
+  if (headingOn) return; headingOn = true;
+  window.addEventListener("deviceorientationabsolute", onHeading);
+  window.addEventListener("deviceorientation", onHeading);
+}
+function stopHeading() {
+  headingOn = false;
+  window.removeEventListener("deviceorientationabsolute", onHeading);
+  window.removeEventListener("deviceorientation", onHeading);
+}
 function showMe(p) {
   userPos = p;
   if (!map || !window.L) return;
   if (meMarker && map.hasLayer(meMarker)) meMarker.setLatLng([p.lat, p.lon]);
-  else meMarker = L.circleMarker([p.lat, p.lon], { radius: 8, color: "#fff", weight: 3,
-      fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
+  else meMarker = L.marker([p.lat, p.lon], { icon: meIcon(), interactive: false }).addTo(map)
       .bindTooltip("你", { permanent: true, direction: "top", interactive: false,
         className: "meLabel", offset: [0, -10] }).openTooltip();
   if (mapKind === "near" && liveLine) {
@@ -519,12 +548,14 @@ function showMe(p) {
   }
 }
 function startLiveLocation() {
+  startHeading();
   if (liveWatchId !== null || !navigator.geolocation) return;
   liveWatchId = navigator.geolocation.watchPosition(
     pos => showMe({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
     () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
 }
 function stopLiveLocation() {
+  stopHeading();
   if (liveWatchId !== null) { navigator.geolocation.clearWatch(liveWatchId); liveWatchId = null; }
 }
 async function maybeStartLiveLocation() {
@@ -691,8 +722,7 @@ function initNearMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
   const me = [userPos.lat, userPos.lon];
-  meMarker = L.circleMarker(me, { radius: 8, color: "#fff", weight: 3,
-    fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map)
+  meMarker = L.marker(me, { icon: meIcon(), interactive: false }).addTo(map)
     .bindTooltip("你", { permanent: true, direction: "top", interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
   const pts = [me];
   nearbyList.slice(0, 10).forEach(s => {
