@@ -32,24 +32,30 @@ jobs:
         run: python3 tools/generate-mtr-seed.py
       - name: Regenerate Citybus fares
         run: python3 tools/generate-ctb-fares.py
+      - name: Regenerate Citybus/NLB stops
+        run: python3 tools/generate-ctb-nlb-seed.py
       - name: Sanity check (fail instead of committing a broken seed)
         run: |
           python3 - <<'PY'
           import json, sys
           seed = json.load(open("data/stop-codes.json", encoding="utf-8"))
           mtr = json.load(open("data/mtr-bus.json", encoding="utf-8"))
+          ctb_nlb = json.load(open("data/ctb-nlb.json", encoding="utf-8"))
           print("kmb routes", len(seed["routes"]), "coded stops", len(seed["stops"]))
           print("mtr route-directions", len(mtr["routes"]))
+          print("ctb/nlb route-directions", len(ctb_nlb["routes"]), "stops", len(ctb_nlb["stops"]))
           if len(seed["routes"]) < 1400 or len(seed["stops"]) < 5000:
               sys.exit("KMB seed looks incomplete, not committing")
           if len(mtr["routes"]) < 40:
               sys.exit("MTR seed looks incomplete, not committing")
+          if len(ctb_nlb["routes"]) < 600 or len(ctb_nlb["stops"]) < 2000:
+              sys.exit("CTB/NLB seed looks incomplete, not committing")
           PY
       - name: Commit if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/stop-codes.json data/mtr-bus.json data/ctb-fares.json
+          git add data/stop-codes.json data/mtr-bus.json data/ctb-fares.json data/ctb-nlb.json
           if git diff --cached --quiet; then
             echo "No seed changes."
           else
