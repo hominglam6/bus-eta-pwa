@@ -1487,7 +1487,8 @@ async function planSearch() {
     ...[...directBest.values()].filter(d => !d.noEta)
       .map(d => ({ ...d, arrMs: nowMs + d.totalMins * 60000 })),
     ...its.map(it => ({ kind: "itin", it, arrMs: new Date(it.endTime).getTime() })),
-  ].sort((a, b) => a.arrMs - b.arrMs).slice(0, 8);
+  ].sort((a, b) => (a.kind === "direct" ? 0 : 1) - (b.kind === "direct" ? 0 : 1) ||
+    a.arrMs - b.arrMs).slice(0, 8);
   planState.results = merged.length ? merged : null;
   planState.openIdx = -1;
   if (!merged.length)
