@@ -39,6 +39,7 @@ if (typeof module !== "undefined" && module.exports) {
 /* ---------- state ---------- */
 let routes = [], stops = new Map(), seed = { routes: {}, stops: {} }, ctbFares = {};
 let extraRoutes = [], mtrStops = new Map(); // MTR feeder / Citybus / NLB
+let ctbNlb = { stops: {}, routes: [] }; // CTB/NLB stop seed (own crawl of gov APIs)
 const allRoutes = () => routes.concat(extraRoutes);
 const findRoute = (co, route, bound, svc) => allRoutes().find(r =>
   (r.co || "") === (co || "") && r.route === route && r.bound === bound &&
@@ -103,6 +104,7 @@ async function loadCatalogue() {
   }
   try { seed = await fetchJSON("data/stop-codes.json"); } catch { /* codes optional */ }
   try { ctbFares = (await fetchJSON("data/ctb-fares.json")).routes || {}; } catch { /* fares optional */ }
+  try { ctbNlb = await fetchJSON("data/ctb-nlb.json"); } catch { /* CTB/NLB seed optional */ }
   await loadExtraRoutes();
 }
 async function loadExtraRoutes() {
@@ -541,10 +543,10 @@ function showMe(p) {
   if (mapKind === "near" && liveLine) {
     const pts = liveLine.getLatLngs();
     liveLine.setLatLngs([[p.lat, p.lon], pts[1]]);
-    const sel = nearbyList && nearbyList.find(x => x.stop === nearbySel);
+    const sel = nearbyList && nearbyList.find(x => x.key === nearbySel);
     const dEl = $("#nearDist");
     if (sel && dEl) dEl.textContent =
-      `你同 ${stopCode(sel.stop) || sel.name_tc} 直線距離${fmtDist(haversine(p.lat, p.lon, +sel.lat, +sel.long))}`;
+      `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(haversine(p.lat, p.lon, +sel.lat, +sel.long))}`;
   }
 }
 function startLiveLocation() {
@@ -652,6 +654,28 @@ function bindSeg(el) {
   $("#segNear").onclick = () => { nearbyMode = "near"; renderNearby(); };
   $("#segSearch").onclick = () => { nearbyMode = "search"; renderNearby(); };
 }
+/* Non-KMB stops (MTR feeder / CTB / NLB) have no pole code and the same
+   physical stop can appear once per route/operator at near-identical
+   coords: merge same name + ~100m coords into one chip carrying every
+   {co, stop} id, so all its routes show together. Keys are namespaced
+   by operator because stop ids collide across operators. */
+function mergeExtraStops(list) {
+  const merged = new Map();
+  for (const s of list) {
+    const k = `${s.name_tc}|${(+s.lat).toFixed(3)}|${(+s.long).toFixed(3)}`;
+    if (!merged.has(k))
+      merged.set(k, { key: "X|" + k, stop: s.stop, name_tc: s.name_tc,
+        lat: s.lat, long: s.long, co: s.co, ids: [] });
+    const e = merged.get(k);
+    if (!e.ids.some(x => x.co === s.co && x.stop === s.stop))
+      e.ids.push({ co: s.co, stop: s.stop });
+  }
+  return [...merged.values()];
+}
+if (typeof module !== "undefined" && module.exports) {
+  module.exports.mergeExtraStops = mergeExtraStops;
+}
+const nearbyLabel = s => s.co ? s.name_tc : (stopCode(s.stop) || s.name_tc);
 function renderNearby() {
   $("#title").textContent = "鄰近";
   if (nearbyMode === "search") return renderStopSearch();
@@ -663,21 +687,16 @@ function renderNearby() {
       // Coordinates stay on this phone: nearest stops computed locally.
       const { latitude: lat, longitude: lon } = pos.coords;
       userPos = { lat, lon };
-      // MTR feeder data has one stop record per route at the same
-      // place (e.g. four records for one stop): merge same name+coords
-      // into one chip showing all its routes.
-      const merged = new Map();
-      for (const s of mtrStops.values()) {
-        // Coords can differ by a few metres between routes: round to
-        // ~100m so the same stop still merges.
-        const k = `${s.name_tc}|${(+s.lat).toFixed(3)}|${(+s.long).toFixed(3)}`;
-        if (!merged.has(k)) merged.set(k, { ...s, ids: [] });
-        merged.get(k).ids.push(s.stop);
+      const extra = [...mtrStops.values()];
+      for (const [k, [name, slat, slon]] of Object.entries(ctbNlb.stops || {})) {
+        const [co, stop] = k.split("|");
+        extra.push({ stop, name_tc: name, lat: slat, long: slon, co });
       }
-      nearbyList = [...stops.values(), ...merged.values()]
+      nearbyList = [...[...stops.values()].map(s => ({ ...s, key: "KMB|" + s.stop })),
+                    ...mergeExtraStops(extra)]
         .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
         .sort((a, b) => a.dist - b.dist).slice(0, 15);
-      nearbySel = nearbyList[0] && nearbyList[0].stop;
+      nearbySel = nearbyList[0] && nearbyList[0].key;
       if (view.name === "nearby") renderNearby();
     };
     const onErr = err => {
@@ -699,7 +718,7 @@ function renderNearby() {
   el.innerHTML = segHTML() + (gpsError
     ? `<p class="hint">${esc(gpsError)}<br><button class="removeBtn" id="retryGps">再試定位</button></p>`
     : `<div class="chips">${nearbyList.map(s =>
-        `<button data-chip="${s.stop}" class="${s.stop === nearbySel ? "active" : ""}">${esc(stopCode(s.stop) || s.name_tc)}</button>`).join("")}</div>
+        `<button data-chip="${esc(s.key)}" class="${s.key === nearbySel ? "active" : ""}">${esc(nearbyLabel(s))}</button>`).join("")}</div>
        <div class="mapWrap"><div id="nearMap"></div></div>
        <div id="nearDist" class="nearDist"></div>
        <div id="stopList"></div>`);
@@ -707,14 +726,14 @@ function renderNearby() {
   if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; nearMapView = null; renderNearby(); }; return; }
   el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => { nearbySel = b.dataset.chip; renderNearby(); });
   initNearMap();
-  const selStop = nearbyList.find(s => s.stop === nearbySel);
-  renderStopList($("#stopList"), nearbySel, selStop && selStop.ids);
+  const selStop = nearbyList.find(s => s.key === nearbySel);
+  renderStopList($("#stopList"), selStop);
 }
 function fmtDist(m) { return m < 1000 ? `約 ${Math.round(m / 10) * 10} 米` : `約 ${(m / 1000).toFixed(1)} 公里`; }
 function initNearMap() {
-  const sel = nearbyList.find(s => s.stop === nearbySel);
+  const sel = nearbyList.find(s => s.key === nearbySel);
   const dEl = $("#nearDist");
-  if (sel && dEl) dEl.textContent = `你同 ${stopCode(sel.stop) || sel.name_tc} 直線距離${fmtDist(sel.dist)}`;
+  if (sel && dEl) dEl.textContent = `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(sel.dist)}`;
   if (!window.L || !userPos) return;
   if (map) { if (mapKind === "near") nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
   mapKind = "near"; meMarker = null;
@@ -727,17 +746,17 @@ function initNearMap() {
   const pts = [me];
   nearbyList.slice(0, 10).forEach(s => {
     const p = [+s.lat, +s.long]; pts.push(p);
-    const isSel = s.stop === nearbySel;
+    const isSel = s.key === nearbySel;
     const m = L.circleMarker(p, { radius: isSel ? 9 : 6,
       color: isSel ? "#d9232e" : "#5f7a89", weight: 2,
       fillColor: isSel ? "#d9232e" : "#fff", fillOpacity: 1 }).addTo(map);
-    m.bindTooltip(esc(stopCode(s.stop) || s.name_tc),
+    m.bindTooltip(esc(nearbyLabel(s)),
       { permanent: true, direction: "top", interactive: false,
         className: isSel ? "nearLabel sel" : "nearLabel", offset: [0, -8] }).openTooltip();
     const hit = L.circleMarker(p, { radius: 20, stroke: false,
       fillColor: "#000", fillOpacity: 0 }).addTo(map);
-    hit.on("click", () => { nearbySel = s.stop; renderNearby(); });
-    m.on("click", () => { nearbySel = s.stop; renderNearby(); });
+    hit.on("click", () => { nearbySel = s.key; renderNearby(); });
+    m.on("click", () => { nearbySel = s.key; renderNearby(); });
   });
   if (sel) {
     const p = [+sel.lat, +sel.long];
@@ -750,9 +769,12 @@ function initNearMap() {
   addLocateBtn(".mapWrap");
   startLiveLocation();
 }
-async function renderStopList(container, stopId, ids) {
-  if (!container || !stopId) return;
-  if (mtrStops.has(stopId) && !stops.has(stopId)) return renderMtrStopList(container, stopId, ids);
+async function renderStopList(container, sel) {
+  if (!container || !sel) return;
+  // Nearby entries are objects (KMB or merged non-KMB); stop search
+  // passes a plain KMB stop id.
+  if (typeof sel === "object" && sel.ids) return renderExtraStopList(container, sel);
+  const stopId = typeof sel === "object" ? sel.stop : sel;
   container.innerHTML = `<div class="stopBar">${esc(stopLabel(stopId))}</div><p class="hint">載入中…</p>`;
   const poll = async () => {
     const j = await fetchJSON(`${API}/stop-eta/${stopId}`);
@@ -789,25 +811,46 @@ async function renderStopList(container, stopId, ids) {
   };
   setPoll(poll);
 }
-async function renderMtrStopList(container, stopId, ids) {
-  const name = mtrStops.get(stopId).name_tc;
+async function renderExtraStopList(container, entry) {
+  const name = entry.name_tc;
   container.innerHTML = `<div class="stopBar">${esc(name)}</div><p class="hint">載入中…</p>`;
-  const idSet = new Set(ids && ids.length ? ids : [stopId]);
-  const serving = extraRoutes.filter(r => r.co === "MTR" &&
-    r.mtrStops.some(x => idSet.has(x[0])))
-    .map(r => ({ ...r, stopId: r.mtrStops.find(x => idSet.has(x[0]))[0] }));
+  // Every route serving any of the merged stop ids, one row per
+  // operator+route+direction, keeping that route's own stop id for
+  // ETA / favourites / route-page preselection.
+  const serving = [], seen = new Set();
+  const add = (co, route, bound, svc, dest, stopId) => {
+    const k = [co, route, bound, svc].join("|");
+    if (seen.has(k)) return; seen.add(k);
+    serving.push({ co, route, bound, svc, dest_tc: dest, stopId });
+  };
+  for (const { co, stop } of entry.ids) {
+    if (co === "MTR") {
+      for (const r of extraRoutes)
+        if (r.co === "MTR" && r.mtrStops.some(x => x[0] === stop))
+          add("MTR", r.route, r.bound, r.svc, r.dest_tc, stop);
+    } else {
+      for (const r of ctbNlb.routes || [])
+        if (r.co === co && r.stops.includes(stop))
+          add(co, r.route, r.bound, r.svc, r.dest, stop);
+    }
+  }
+  let polling = false;
   const poll = async () => {
+    // Busy CTB stops can have 60+ routes, each its own ETA request:
+    // never let 5s polls pile up on top of each other.
+    if (polling) return; polling = true;
     const rows = await Promise.all(serving.map(async r => ({
-      r, items: await routeEta(r.stopId, r.route, r.bound, r.svc, "MTR").catch(() => []) })));
+      r, items: await routeEta(r.stopId, r.route, r.bound, r.svc, r.co).catch(() => []) })))
+      .finally(() => polling = false);
     rows.sort((a, b) => (a.items[0]?.ts ?? 1e15) - (b.items[0]?.ts ?? 1e15) ||
       a.r.route.localeCompare(b.r.route, "en", { numeric: true }));
     container.innerHTML = `<div class="stopBar">${esc(name)}</div>` +
       (rows.length ? rows.map(({ r, items }) => {
-        const f = { co: "MTR", route: r.route, bound: r.bound, svc: r.svc, stop: r.stopId,
+        const f = { co: r.co, route: r.route, bound: r.bound, svc: r.svc, stop: r.stopId,
                     dest: r.dest_tc, stopName: name, code: "" };
         return `<div class="row ${items.length ? "" : "grey"}">
           <div class="routeNo">${esc(r.route)}</div>
-          <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest_tc)} - 港鐵巴士</span>
+          <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest_tc)} - ${CO_LABEL[r.co]}</span>
             <div><button class="favBtn ${isFav(f) ? "on" : ""}" data-fav='${esc(JSON.stringify(f))}'>
               ${isFav(f) ? "★ 已收藏" : "☆ 收藏"}</button></div></div>
           ${bigMinsHTML(items)}</div>`;
@@ -816,7 +859,7 @@ async function renderMtrStopList(container, stopId, ids) {
     container.querySelectorAll(".row").forEach((row, i) => row.onclick = e => {
       if (e.target.closest("[data-fav]")) return;
       const r = rows[i].r;
-      go({ name: "route", co: "MTR", route: r.route, bound: r.bound, svc: r.svc,
+      go({ name: "route", co: r.co, route: r.route, bound: r.bound, svc: r.svc,
            selStop: r.stopId, tab: "nearby", back: { name: "nearby" } });
     });
   };
@@ -1047,9 +1090,10 @@ function initPlanMap() {
 }
 
 /* Direct-route supplement: Transitous' HK feed misses some operators
-   (e.g. MTR feeder K routes), so also find direct KMB/MTR routes from
-   on-device data: KMB seed route stop-code sequences + stop catalogue
-   coords, MTR seed ordered stops with coords. Pure function for tests. */
+   (e.g. MTR feeder K routes), so also find direct routes from on-device
+   data: KMB seed route stop-code sequences + stop catalogue coords,
+   MTR seed ordered stops with coords, CTB/NLB seed (own crawl of the
+   gov APIs) ordered stop ids + stop coords. Pure function for tests. */
 function planDistM(lat1, lon1, lat2, lon2) {
   const R = 6371000, p = Math.PI / 180;
   const a = Math.sin((lat2 - lat1) * p / 2) ** 2 +
@@ -1089,6 +1133,39 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
     });
     if (best) consider("MTR", r.route, r.bound, r.svc, r.dest_tc,
       best.board, best.alight, best.j - best.i, parseFloat(r.fare) || null);
+  }
+  // CTB/NLB: seed route = ordered gov stop ids, coords in seed stops.
+  // Prefilter to stops within radius first: 690 CTB directions with up
+  // to ~100 stops each makes naive pair loops too slow on a phone.
+  for (const r of src.ctbNlbRoutes || []) {
+    const boards = [], alights = [];
+    r.stops.forEach((id, i) => {
+      const st = (src.ctbNlbStops || {})[`${r.co}|${id}`];
+      if (!st) return;
+      const dFrom = planDistM(from.lat, from.lon, st[1], st[2]);
+      if (dFrom <= radiusM)
+        boards.push({ i, stop: id, name: st[0], lat: st[1], long: st[2], dist: dFrom });
+      const dTo = planDistM(to.lat, to.lon, st[1], st[2]);
+      if (dTo <= radiusM)
+        alights.push({ i, stop: id, name: st[0], lat: st[1], long: st[2], dist: dTo });
+    });
+    let best = null;
+    for (const b of boards) for (const a of alights) {
+      if (a.i <= b.i) continue;
+      const score = b.dist + a.dist + (a.i - b.i) * 60;
+      if (!best || score < best.score)
+        best = { score, i: b.i, j: a.i, board: b, alight: a };
+    }
+    if (best) {
+      let fare = null;
+      if (r.co === "CTB") {
+        const fares = (src.ctbFares || {})[`${r.route}|${r.bound}`];
+        if (fares && fares.length === r.stops.length)
+          fare = parseFloat(fares[best.i]) || null;
+      }
+      consider(r.co, r.route, r.bound, r.svc, r.dest,
+        best.board, best.alight, best.j - best.i, fare);
+    }
   }
   // KMB/LWB: seed route = ordered stop codes; nearby catalogue stops give
   // code -> actual stop. Stops without a code (13.8%) can't be matched.
@@ -1143,6 +1220,7 @@ function directRoutesHere(from, to) {
   for (const r of routes) kmbDest[`${r.route}|${r.bound}|${r.service_type}`] = r.dest_tc;
   return findDirectRoutes(from, to, {
     mtrRoutes: extraRoutes.filter(r => r.co === "MTR"),
+    ctbNlbRoutes: ctbNlb.routes, ctbNlbStops: ctbNlb.stops, ctbFares,
     kmbSeedRoutes: seed.routes, stopCodes: seed.stops,
     kmbStops: [...stops.values()], kmbDest });
 }
@@ -1153,7 +1231,7 @@ async function planSearch() {
   }
   planState.loading = true; planState.error = ""; planState.note = ""; renderPlan();
   const { from, to } = planState;
-  // On-device direct KMB/MTR routes (Transitous feed misses MTR feeder).
+  // On-device direct routes (Transitous feed misses some operators).
   const direct = directRoutesHere(from, to);
   const url = `${PLAN_API}?fromPlace=${from.lat},${from.lon}&toPlace=${to.lat},${to.lon}` +
     `&time=${encodeURIComponent(new Date().toISOString())}&numItineraries=8&transitModes=BUS`;
@@ -1178,6 +1256,14 @@ async function planSearch() {
   } catch { transitousOk = false; }
   // Next-bus wait for direct cards (live ETA), capped so search stays snappy.
   await Promise.all(direct.map(async d => {
+    if ((d.co === "NLB" || d.co === "CTB") && d.fare == null) {
+      try {
+        const list = await routeStopList(d.co, d.route, d.bound, d.svc,
+          findRoute(d.co, d.route, d.bound, d.svc));
+        const st = list.find(x => x.stop === d.board.stop);
+        if (st) d.fare = parseFloat(st.fare) || null;
+      } catch { /* fare optional; total hidden if missing */ }
+    }
     try {
       // Same route may have several service types (different origins,
       // e.g. 59M): check them all, one empty variant must not hide it.
