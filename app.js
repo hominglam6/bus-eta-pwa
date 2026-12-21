@@ -699,7 +699,9 @@ function nearestStops(lat, lon) {
 const nearbyChipsHTML = () => nearbyList.map(s =>
   `<button data-chip="${esc(s.key)}" class="${s.key === nearbySel ? "active" : ""}">${esc(nearbyLabel(s))}</button>`).join("");
 function bindNearbyChips(el) {
-  bindNearbyChips(el);
+  el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => {
+    nearbySel = b.dataset.chip; renderNearby();
+  });
 }
 function renderNearby() {
   $("#title").textContent = "鄰近";
