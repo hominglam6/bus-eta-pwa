@@ -267,7 +267,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => go({ na
 $("#backBtn").onclick = () => go(view.back || { name: "home" });
 
 function render() {
-  if (view.name !== "route" && view.name !== "nearby") stopLiveLocation();
+  if (view.name !== "route") stopLiveLocation();
   const tab = view.name === "route" || view.name === "stop" ? (view.tab || "search") : view.name;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   $("#backBtn").hidden = !(view.name === "route" || view.name === "stop");
@@ -497,7 +497,7 @@ async function renderRoute() {
   if (selEl && view.selStop && !view._scrolled) { view._scrolled = true; selEl.scrollIntoView({ block: "center" }); }
 }
 
-/* Live location dot (route + nearby maps only, not planner): watchPosition
+/* Live location dot (route map only; nearby position is fixed on entry): watchPosition
    while that map is on screen; stops on leaving the view / hiding the app.
    Coordinates stay on the phone. Route map only starts watching if location
    permission is already granted, so no surprise prompt; tapping the locate
@@ -576,22 +576,21 @@ async function maybeStartLiveLocation() {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { stopLiveLocation(); stopJourneyWatch(); }
   else if (journeyMap) startJourneyWatch();
-  else if (view.name === "route" || view.name === "nearby") maybeStartLiveLocation();
+  else if (view.name === "route") maybeStartLiveLocation();
 });
 function addLocateBtn(wrapSel) {
   const wrap = document.querySelector(wrapSel); if (!wrap) return;
   const b = document.createElement("button");
   b.className = "locateBtn"; b.innerHTML = "<span></span>"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
   b.onclick = () => {
-    const go = p => { showMe(p); startLiveLocation();
+    const go = p => { showMe(p); if (mapKind !== "near") startLiveLocation();
       map.panTo([p.lat, p.lon], { animate: true }); };
-    if (userPos && mapKind === "near") return go(userPos);
     if (!navigator.geolocation) return;
     b.classList.add("busy");
     navigator.geolocation.getCurrentPosition(pos => {
       b.classList.remove("busy");
       go({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-    }, () => { b.classList.remove("busy"); }, { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
+    }, () => { b.classList.remove("busy"); }, { timeout: 15000, maximumAge: 0, enableHighAccuracy: true });
   };
   wrap.appendChild(b);
 }
@@ -833,7 +832,7 @@ function initNearMap() {
   else map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
   map.on("moveend zoomend", () => { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; });
   addLocateBtn(".mapWrap");
-  startLiveLocation();
+  startHeading(); // nearby: position fixed on entry/refresh, no auto-update
 }
 async function renderStopList(container, sel) {
   if (!container || !sel) return;
