@@ -198,4 +198,3 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .meDot{position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .meCone{position:absolute;inset:0;background:conic-gradient(from -25deg at 50% 50%,rgba(26,115,232,.45) 0deg 50deg,transparent 50deg 360deg);border-radius:50%;transition:opacity .3s}
 
-.briefWalk[data-plan-walk]{cursor:pointer;padding:4px 2px}
