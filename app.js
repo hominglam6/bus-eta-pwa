@@ -503,6 +503,7 @@ async function renderRoute() {
    permission is already granted, so no surprise prompt; tapping the locate
    button grants + starts it. */
 let liveWatchId = null, liveLine = null, headingDeg = null, headingOn = false;
+let journeyMap = null, journeyMe = null, journeyWatchId = null, journeySeq = 0;
 function meIcon() {
   return L.divIcon({ className: "meWrap", iconSize: [60, 60], iconAnchor: [30, 30],
     html: `<div class="meCone" style="transform:rotate(${headingDeg ?? 0}deg);opacity:${headingDeg === null ? 0 : 1}"></div><div class="meDot"></div>` });
@@ -573,7 +574,8 @@ async function maybeStartLiveLocation() {
   } catch { /* older browser: locate button still works */ }
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopLiveLocation();
+  if (document.hidden) { stopLiveLocation(); stopJourneyWatch(); }
+  else if (journeyMap) startJourneyWatch();
   else if (view.name === "route" || view.name === "nearby") maybeStartLiveLocation();
 });
 function addLocateBtn(wrapSel) {
@@ -1445,7 +1447,7 @@ function coClass(co, route) {
 }
 function planBriefHTML(items, idx) {
   // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary.
-  return `<div class="planBrief">` + items.map((it, si) => it.route
+  return `<div class="planBrief" data-plan-brief="${idx}" title="撳嚟睇全程地圖">` + items.map((it, si) => it.route
     ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip ${coClass(it.co, it.route)}">${esc(it.route)}</span></span>`
     : `<span class="briefSeg briefWalk">${briefWalkIcon}<span class="briefWalkMins">${it.walk}</span></span>`)
     .join(`<span class="briefArrow">›</span>`) + `</div>`;
@@ -1579,6 +1581,14 @@ async function enrichPlanNames(its) {
 }
 const AGENCY_CO = { KMB: undefined, LWB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
+  el.querySelectorAll("[data-plan-brief]").forEach(strip => {
+    let downX = 0, downY = 0;
+    strip.addEventListener("pointerdown", e => { downX = e.clientX; downY = e.clientY; });
+    strip.onclick = e => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return; // scroll drag
+      openJourneyMap(+strip.dataset.planBrief);
+    };
+  });
   el.querySelectorAll("[data-plan-toggle]").forEach(b => b.onclick = () => {
     const i = +b.dataset.planToggle;
     planState.openIdx = planState.openIdx === i ? -1 : i;
@@ -1617,6 +1627,173 @@ function bindPlanLegs(el) {
     go({ name: "route", co, route: leg.routeShortName, bound: best.r.bound,
          svc: best.svc, selStop: best.stop, tab: "plan", back: { name: "plan" } });
   });
+}
+
+/* Full-journey map: tap a result card's brief strip for a full-screen
+   map of the whole trip. Transitous legs carry legGeometry (encoded
+   polyline, precision 7) for walk and bus legs; direct cards build the
+   bus line from our stop lists and walk lines from the foot router
+   (straight dashed fallback). Live blue dot watches only while the
+   overlay is open; GPS stays on the phone. */
+const CO_COLOR = { coKMB: "#d9232e", coLWB: "#f08c00", coCTB: "#e6b800",
+                   coNLB: "#2e9e5b", coMTR: "#005eb8" };
+function decodePolyline(str, precision) {
+  const factor = 10 ** (precision || 7), pts = [];
+  let i = 0, lat = 0, lon = 0;
+  while (i < str.length) {
+    for (const isLon of [false, true]) {
+      let shift = 0, result = 0, b;
+      // Arithmetic, not bitwise: precision-7 longitudes overflow 32-bit.
+      do { b = str.charCodeAt(i++) - 63; result += (b & 31) * 2 ** shift; shift += 5; }
+      while (b >= 32);
+      const delta = result % 2 ? -(result + 1) / 2 : result / 2;
+      if (isLon) lon += delta; else lat += delta;
+    }
+    pts.push([lat / factor, lon / factor]);
+  }
+  return pts;
+}
+function stopJourneyWatch() {
+  if (journeyWatchId !== null && navigator.geolocation)
+    navigator.geolocation.clearWatch(journeyWatchId);
+  journeyWatchId = null;
+  if (!liveWatchId) stopHeading();
+}
+function startJourneyWatch() {
+  startHeading();
+  if (journeyWatchId !== null || !navigator.geolocation || !journeyMap) return;
+  journeyWatchId = navigator.geolocation.watchPosition(pos => {
+    const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    userPos = p;
+    if (!journeyMap) return;
+    if (journeyMe) journeyMe.setLatLng([p.lat, p.lon]);
+    else journeyMe = L.marker([p.lat, p.lon], { icon: meIcon(), interactive: false })
+      .addTo(journeyMap).bindTooltip("你", { permanent: true, direction: "top",
+        interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
+  }, () => { /* no dot; map still works */ },
+  { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+}
+function closeJourneyMap() {
+  journeySeq++;
+  stopJourneyWatch();
+  if (journeyMap) { journeyMap.remove(); journeyMap = null; }
+  journeyMe = null;
+  const ov = $("#journeyOverlay"); if (ov) ov.remove();
+}
+async function footRoutePts(a, b) {
+  const url = "https://routing.openstreetmap.de/routed-foot/route/v1/driving/" +
+    `${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson`;
+  const j = await fetchJSON(url);
+  const coords = j && j.routes && j.routes[0] && j.routes[0].geometry &&
+    j.routes[0].geometry.coordinates;
+  if (!coords || coords.length < 2) throw new Error("no route");
+  return coords.map(c => [c[1], c[0]]);
+}
+function journeyLabel(map, p, text, color) {
+  L.circleMarker([p.lat, p.lon], { radius: 8, weight: 3, color: "#fff",
+    fillColor: color, fillOpacity: 1, interactive: false }).addTo(map)
+    .bindTooltip(esc(text), { permanent: true, direction: "top",
+      interactive: false, className: "stopLabel", offset: [0, -10] }).openTooltip();
+}
+async function openJourneyMap(idx) {
+  const r = planState.results && planState.results[idx];
+  if (!r || !window.L || !planState.from || !planState.to) return;
+  closeJourneyMap();
+  const seq = ++journeySeq;
+  const from = planState.from, to = planState.to;
+  const summary = r.kind === "direct"
+    ? `約 ${Math.round(r.totalMins)} 分鐘 · 直達 ${esc(r.route)}` +
+      (r.fare ? ` · 總車資 ${fmtFare(r.fare)}` : "")
+    : `${Math.round(r.it.duration / 60)} 分鐘 · ` +
+      (r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達") +
+      itinFareText(r.it).replace(/^ · /, " · ");
+  const ov = document.createElement("div");
+  ov.id = "journeyOverlay";
+  ov.innerHTML = `<div class="journeyBar"><span>${summary}</span>
+      <button id="journeyClose" aria-label="閂地圖">✕</button></div>
+    <div class="journeyMapWrap"><div id="journeyMap"></div></div>`;
+  document.body.appendChild(ov);
+  $("#journeyClose").onclick = closeJourneyMap;
+  journeyMap = L.map("journeyMap", { attributionControl: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(journeyMap);
+  const bounds = L.latLngBounds([[from.lat, from.lon], [to.lat, to.lon]]);
+  const draw = (pts, opts) => {
+    if (!pts || pts.length < 2 || seq !== journeySeq || !journeyMap) return null;
+    const line = L.polyline(pts, { interactive: false, ...opts }).addTo(journeyMap);
+    bounds.extend(line.getBounds());
+    return line;
+  };
+  const walkOpts = { color: "#1a73e8", weight: 4, opacity: .9 };
+  const dashOpts = { color: "#1a73e8", weight: 3, dashArray: "6 6", opacity: .8 };
+  if (r.kind === "direct") {
+    const board = { lat: r.board.lat, lon: r.board.long };
+    const alight = { lat: r.alight.lat, lon: r.alight.long };
+    journeyLabel(journeyMap, board, r.board.name, "#5f7a89");
+    journeyLabel(journeyMap, alight, r.alight.name, "#5f7a89");
+    // Bus line from our stop list between board and alight.
+    (async () => {
+      let pts = null;
+      try {
+        const key = `${r.co || ""}|${r.route}|${r.bound}|${r.svc}`;
+        if (!routeCache[key]) routeCache[key] = await routeStopList(
+          r.co, r.route, r.bound, r.svc, findRoute(r.co, r.route, r.bound, r.svc));
+        const list = routeCache[key];
+        const bi = list.findIndex(x => x.stop === r.board.stop);
+        const ai = list.findIndex(x => x.stop === r.alight.stop);
+        if (bi >= 0 && ai > bi)
+          pts = list.slice(bi, ai + 1).filter(x => isFinite(x.lat))
+            .map(x => [+x.lat, +x.long]);
+      } catch { /* straight fallback below */ }
+      draw(pts && pts.length > 1 ? pts : [[board.lat, board.lon], [alight.lat, alight.lon]],
+        { color: CO_COLOR[coClass(r.co, r.route)], weight: 5, opacity: .9 });
+      if (seq === journeySeq && journeyMap) journeyMap.fitBounds(bounds, { padding: [36, 36] });
+    })();
+    for (const [a, b] of [[from, board], [alight, to]]) {
+      const dash = draw([[a.lat, a.lon], [b.lat, b.lon]], dashOpts);
+      footRoutePts(a, b).then(pts => {
+        if (seq !== journeySeq || !journeyMap) return;
+        if (dash) dash.remove();
+        draw(pts, walkOpts);
+      }).catch(() => { /* keep dashed */ });
+    }
+  } else {
+    for (const l of r.it.legs) {
+      const g = l.legGeometry;
+      const pts = g && g.points ? decodePolyline(g.points, g.precision)
+        : [[l.from.lat, l.from.lon], [l.to.lat, l.to.lon]];
+      if (l.mode === "WALK") draw(pts, walkOpts);
+      else {
+        draw(pts, { color: CO_COLOR[coClass(l.agencyId, l.routeShortName)],
+                    weight: 5, opacity: .9 });
+        const zh = l._zh || {};
+        journeyLabel(journeyMap, l.from, zh.board || l.from.name, "#5f7a89");
+        journeyLabel(journeyMap, l.to, zh.alight || l.to.name, "#5f7a89");
+      }
+    }
+  }
+  journeyLabel(journeyMap, from, "起點", "#1a73e8");
+  journeyLabel(journeyMap, to, "終點", "#d9232e");
+  journeyMap.fitBounds(bounds, { padding: [36, 36] });
+  // Locate button: centre on user on tap only, never fight panning.
+  const wrap = ov.querySelector(".journeyMapWrap");
+  const b = document.createElement("button");
+  b.className = "locateBtn"; b.innerHTML = "<span></span>";
+  b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
+  b.onclick = () => {
+    if (userPos && journeyMap) journeyMap.panTo([userPos.lat, userPos.lon], { animate: true });
+    else if (navigator.geolocation) {
+      b.classList.add("busy");
+      navigator.geolocation.getCurrentPosition(pos => {
+        b.classList.remove("busy");
+        userPos = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        if (journeyMap) journeyMap.panTo([userPos.lat, userPos.lon], { animate: true });
+      }, () => b.classList.remove("busy"),
+      { timeout: 15000, maximumAge: 60000, enableHighAccuracy: true });
+    }
+  };
+  wrap.appendChild(b);
+  startJourneyWatch();
 }
 
 /* ---------- boot ---------- */
