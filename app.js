@@ -1773,7 +1773,7 @@ function drawPlanJourney(idx, scrollTop) {
     bounds.extend(line.getBounds());
     return line;
   };
-  const walkOpts = { color: "#1a73e8", weight: 4, opacity: .9 };
+  const walkOpts = { color: "#1a73e8", weight: 4, dashArray: "2 8", lineCap: "round", opacity: .95 }; // dotted = walking
   const dashOpts = { color: "#1a73e8", weight: 3, dashArray: "6 6", opacity: .8 };
   if (r.kind === "direct") {
     const board = { lat: r.board.lat, lon: r.board.long };
