@@ -89,7 +89,7 @@ async function cacheSet(k, v) {
   } catch { /* private mode etc. */ }
 }
 async function fetchJSON(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw new Error(url + " " + r.status);
   return r.json();
 }
@@ -491,7 +491,9 @@ async function renderRoute() {
   if (!mapCollapsed && window.L) initMap(list, sel, rKey);
   const poll = async () => {
     const cell = $("#selEta"); if (!cell) return;
-    cell.innerHTML = etaRowsHTML(await routeEta(sel, route, bound, svc, co));
+    try { cell.innerHTML = etaRowsHTML(await routeEta(sel, route, bound, svc, co)); }
+    catch { if (cell.textContent.includes("載入中"))
+      cell.innerHTML = `<div class="etaRow"><span class="rmk">攞唔到班次，自動再試…</span></div>`; }
   };
   setPoll(poll);
   const selEl = el.querySelector(".tstop.sel");
