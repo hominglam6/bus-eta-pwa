@@ -223,13 +223,20 @@ setInterval(() => {
   });
   if (pollFn && !document.hidden && now - lastPoll >= 5000) runPoll();
 }, 1000);
+function refreshBusy(on) {
+  const b = $("#refreshBtn");
+  b.disabled = on;
+  b.innerHTML = on ? '<span class="spin">↻</span> 更新緊…' : "↻ 更新";
+}
 async function runPoll() {
   if (!pollFn) return;
   lastPoll = Date.now();
+  refreshBusy(true);
   try {
     await pollFn();
     $("#updatedAt").textContent = "更新於 " + new Date().toLocaleTimeString("zh-HK", { hour12: false });
   } catch { /* keep old data */ }
+  refreshBusy(false);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) runPoll(); });
 window.addEventListener("focus", runPoll);
