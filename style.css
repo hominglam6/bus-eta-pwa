@@ -205,3 +205,5 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .journeyMapWrap{position:relative;flex:1}
 #journeyMap{position:absolute;inset:0}
 .planHeadTap{flex:1;text-align:left;min-width:0}
+.planSubRow{padding-top:2px}
+.planHeadBtn{align-items:center}

@@ -1454,11 +1454,13 @@ function planBriefHTML(items, idx) {
 }
 function planCardHTML(idx, head, brief, body, dep) {
   const open = planState.openIdx === idx;
+  const [dur, sub] = head.split("\n");
   return `<div class="planCard">
     <div class="planHeadBtn">
-      <button class="planHeadTap" data-plan-toggle="${idx}"><span class="planHead">${head}</span></button>
+      <button class="planHeadTap" data-plan-toggle="${idx}">${dur}</button>
       <button class="planToggle" data-plan-map="${idx}">路程</button>
       <button class="planToggle" data-plan-toggle="${idx}">${open ? "收起 ▴" : "詳情 ▾"}</button></div>
+    <div class="planSubRow">${sub || ""}</div>
     ${brief}
     ${dep ? `<div class="planDep">${dep}</div>` : ""}
     ${open ? `<div class="planBody">${body}</div>` : ""}
