@@ -618,7 +618,9 @@ function renderNearby() {
       // into one chip showing all its routes.
       const merged = new Map();
       for (const s of mtrStops.values()) {
-        const k = `${s.name_tc}|${s.lat}|${s.long}`;
+        // Coords can differ by a few metres between routes: round to
+        // ~100m so the same stop still merges.
+        const k = `${s.name_tc}|${(+s.lat).toFixed(3)}|${(+s.long).toFixed(3)}`;
         if (!merged.has(k)) merged.set(k, { ...s, ids: [] });
         merged.get(k).ids.push(s.stop);
       }
