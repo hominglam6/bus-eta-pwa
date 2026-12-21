@@ -1008,6 +1008,8 @@ const PLAN_API = "https://api.transitous.org/api/v1/plan";
 let planState = { from: null, to: null, fromQ: "", toQ: "", pinFor: "to",
                   results: null, error: "", loading: false, openIdx: -1 };
 let planMap = null, planMarkers = {}, planMapView = null;
+let planWalkLine = null, planWalkDots = [], planWalkSeq = 0;
+const planWalkCache = new Map();
 const planClock = iso => new Date(iso).toLocaleTimeString("zh-HK",
   { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Hong_Kong" });
 
@@ -1122,6 +1124,7 @@ function bindPlanField(which) {
   };
 }
 function initPlanMap() {
+  planWalkSeq++; planWalkLine = null; planWalkDots = []; // map recreated: drop walk overlay
   if (planMap) { planMap.remove(); planMap = null; }
   planMarkers = {};
   planMap = L.map("planMap", { attributionControl: true });
@@ -1443,12 +1446,56 @@ function coClass(co, route) {
   if (co === "LWB" || ((co === "KMB" || !co) && LWB_ROUTES.has(route))) return "coLWB";
   return "coKMB";
 }
-function planBriefHTML(items) {
-  // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary
-  return `<div class="planBrief">` + items.map(it => it.route
+function planBriefHTML(items, idx) {
+  // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary.
+  // Walk segments are tappable: zoom planner map to that leg + walking route.
+  return `<div class="planBrief">` + items.map((it, si) => it.route
     ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip ${coClass(it.co, it.route)}">${esc(it.route)}</span></span>`
-    : `<span class="briefSeg briefWalk">${briefWalkIcon}<span class="briefWalkMins">${it.walk}</span></span>`)
+    : `<span class="briefSeg briefWalk" data-plan-walk="${idx}|${si}" title="睇步行路線">${briefWalkIcon}<span class="briefWalkMins">${it.walk}</span></span>`)
     .join(`<span class="briefArrow">›</span>`) + `</div>`;
+}
+/* Tapping a walk segment: fit planner map to that leg and draw the
+   walking route (OSRM foot, same service as nearby page). Leg endpoints
+   go to routing.openstreetmap.de only on tap. Straight dashed line is
+   shown at once and stays as fallback if routing fails. */
+function showPlanWalk(a, b) {
+  if (!planMap || !window.L) return;
+  const seq = ++planWalkSeq;
+  if (planWalkLine) { planWalkLine.remove(); planWalkLine = null; }
+  planWalkDots.forEach(m => m.remove()); planWalkDots = [];
+  const A = [a.lat, a.lon], B = [b.lat, b.lon];
+  planWalkLine = L.polyline([A, B], { color: "#1a73e8", weight: 3,
+    dashArray: "6 6", interactive: false }).addTo(planMap);
+  planWalkDots = [A, B].map((p, i) => L.circleMarker(p, { radius: 7, weight: 2,
+    color: "#fff", fillColor: i ? "#d9232e" : "#1a73e8", fillOpacity: 1,
+    interactive: false }).addTo(planMap));
+  const mapEl = $("#planMap");
+  if (mapEl) mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  planMap.fitBounds([A, B], { padding: [40, 40], maxZoom: 17 });
+  const key = [a, b].map(p => p.lat.toFixed(4) + "," + p.lon.toFixed(4)).join(";");
+  const draw = pts => {
+    if (seq !== planWalkSeq || !planMap || view.name !== "plan") return;
+    if (planWalkLine) planWalkLine.remove();
+    planWalkLine = L.polyline(pts, { color: "#1a73e8", weight: 4,
+      opacity: 0.9, interactive: false }).addTo(planMap);
+    planWalkDots.forEach(m => m.bringToFront());
+    planMap.fitBounds(pts, { padding: [40, 40], maxZoom: 17 });
+  };
+  const hit = planWalkCache.get(key);
+  if (hit) { draw(hit); return; }
+  fetch("https://routing.openstreetmap.de/routed-foot/route/v1/driving/" +
+      `${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson`)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(j => {
+      const coords = j && j.routes && j.routes[0] &&
+        j.routes[0].geometry && j.routes[0].geometry.coordinates;
+      if (!coords || coords.length < 2) return;
+      const pts = coords.map(c => [c[1], c[0]]);
+      planWalkCache.set(key, pts);
+      if (planWalkCache.size > 50) planWalkCache.delete(planWalkCache.keys().next().value);
+      draw(pts);
+    })
+    .catch(() => { /* keep straight dashed line */ });
 }
 function planCardHTML(idx, head, brief, body, dep) {
   const open = planState.openIdx === idx;
@@ -1483,7 +1530,7 @@ function directCardHTML(d, idx) {
     `<span class="planDur">約 ${Math.round(d.totalMins)} 分鐘</span>
      <span class="planSub">${clock(depT)} – ${clock(arrT)} · 直達${d.fare ? ` · 總車資 ${fmtFare(d.fare)}` : ""}</span>`,
     planBriefHTML([{ walk: walk(d.walkFromM) }, { route: d.route, co: d.co },
-                   { walk: walk(d.walkToM) }]),
+                   { walk: walk(d.walkToM) }], idx),
     body,
     d.nextMins != null
       ? `下一班：${d.nextMins < 1 ? "即將到站" : d.nextMins + " 分鐘後"}由${esc(d.board.name)}開出`
@@ -1519,7 +1566,7 @@ function planResultsHTML() {
          <span class="planSub">${planClock(r.it.startTime)} – ${planClock(r.it.endTime)} · ${r.it.transfers ? `轉車 ${r.it.transfers} 次` : "直達"}${itinFareText(r.it)}</span>`,
         planBriefHTML(r.it.legs.map(l => l.mode === "WALK"
           ? { walk: Math.max(1, Math.round(l.duration / 60)) }
-          : { route: l.routeShortName || "", co: l.agencyId })),
+          : { route: l.routeShortName || "", co: l.agencyId }), idx),
         r.it.legs.map((l, li) => itinLegHTML(l, li, idx, r.it.legs)).join(""),
         (() => { const f = r.it.legs.find(l => l.mode !== "WALK");
           return f ? `預定開出時間：${planClock(f.startTime)} 由${esc((f._zh && f._zh.board) || f.from.name)}開出` : ""; })())
@@ -1579,6 +1626,26 @@ async function enrichPlanNames(its) {
 }
 const AGENCY_CO = { KMB: undefined, LWB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
+  el.querySelectorAll("[data-plan-walk]").forEach(seg => {
+    // Brief strip scrolls horizontally: a drag must not count as a tap.
+    let down = null;
+    seg.onpointerdown = e => { down = [e.clientX, e.clientY]; };
+    seg.onclick = e => {
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 10) return;
+      const [idx, si] = seg.dataset.planWalk.split("|").map(Number);
+      const r = planState.results && planState.results[idx];
+      if (!r) return;
+      if (r.kind === "direct") {
+        if (si === 0 && planState.from)
+          showPlanWalk(planState.from, { lat: r.board.lat, lon: r.board.long });
+        else if (si === 2 && planState.to)
+          showPlanWalk({ lat: r.alight.lat, lon: r.alight.long }, planState.to);
+      } else {
+        const l = r.it.legs[si];
+        if (l && l.mode === "WALK") showPlanWalk(l.from, l.to);
+      }
+    };
+  });
   el.querySelectorAll("[data-plan-toggle]").forEach(b => b.onclick = () => {
     const i = +b.dataset.planToggle;
     planState.openIdx = planState.openIdx === i ? -1 : i;
