@@ -199,9 +199,9 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .meCone{position:absolute;inset:0;background:conic-gradient(from -25deg at 50% 50%,rgba(26,115,232,.45) 0deg 50deg,transparent 50deg 360deg);border-radius:50%;transition:opacity .3s}
 
 
-.planBrief{cursor:pointer}
 #journeyOverlay{position:fixed;inset:0;z-index:1200;background:#fff;display:flex;flex-direction:column}
 .journeyBar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#d9232e;color:#fff;font-size:17px;font-weight:700;padding:12px 14px}
 .journeyBar button{background:none;border:none;color:#fff;font-size:22px;line-height:1;padding:4px 8px}
 .journeyMapWrap{position:relative;flex:1}
 #journeyMap{position:absolute;inset:0}
+.planHeadTap{flex:1;text-align:left;min-width:0}

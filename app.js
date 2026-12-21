@@ -1447,7 +1447,7 @@ function coClass(co, route) {
 }
 function planBriefHTML(items, idx) {
   // items: [{walk:mins} | {route}] -> Google-Maps-style one-line summary.
-  return `<div class="planBrief" data-plan-brief="${idx}" title="撳嚟睇全程地圖">` + items.map((it, si) => it.route
+  return `<div class="planBrief">` + items.map((it, si) => it.route
     ? `<span class="briefSeg">${briefBusIcon}<span class="planRoute briefChip ${coClass(it.co, it.route)}">${esc(it.route)}</span></span>`
     : `<span class="briefSeg briefWalk">${briefWalkIcon}<span class="briefWalkMins">${it.walk}</span></span>`)
     .join(`<span class="briefArrow">›</span>`) + `</div>`;
@@ -1455,9 +1455,10 @@ function planBriefHTML(items, idx) {
 function planCardHTML(idx, head, brief, body, dep) {
   const open = planState.openIdx === idx;
   return `<div class="planCard">
-    <button class="planHeadBtn" data-plan-toggle="${idx}">
-      <span class="planHead">${head}</span>
-      <span class="planToggle">${open ? "收起 ▴" : "詳情 ▾"}</span></button>
+    <div class="planHeadBtn">
+      <button class="planHeadTap" data-plan-toggle="${idx}"><span class="planHead">${head}</span></button>
+      <button class="planToggle" data-plan-map="${idx}">路程</button>
+      <button class="planToggle" data-plan-toggle="${idx}">${open ? "收起 ▴" : "詳情 ▾"}</button></div>
     ${brief}
     ${dep ? `<div class="planDep">${dep}</div>` : ""}
     ${open ? `<div class="planBody">${body}</div>` : ""}
@@ -1581,14 +1582,8 @@ async function enrichPlanNames(its) {
 }
 const AGENCY_CO = { KMB: undefined, LWB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
 function bindPlanLegs(el) {
-  el.querySelectorAll("[data-plan-brief]").forEach(strip => {
-    let downX = 0, downY = 0;
-    strip.addEventListener("pointerdown", e => { downX = e.clientX; downY = e.clientY; });
-    strip.onclick = e => {
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return; // scroll drag
-      openJourneyMap(+strip.dataset.planBrief);
-    };
-  });
+  el.querySelectorAll("[data-plan-map]").forEach(b => b.onclick = () =>
+    openJourneyMap(+b.dataset.planMap));
   el.querySelectorAll("[data-plan-toggle]").forEach(b => b.onclick = () => {
     const i = +b.dataset.planToggle;
     planState.openIdx = planState.openIdx === i ? -1 : i;
