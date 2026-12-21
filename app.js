@@ -246,7 +246,7 @@ $("#refreshBtn").onclick = () => {
   // On the nearby page, refresh means re-locate and rebuild the stop
   // list (ETA already auto-refreshes every 5s elsewhere).
   if (view.name === "nearby" && nearbyMode === "near") {
-    nearbyList = null; gpsError = ""; nearMapView = null; renderNearby();
+    nearbyList = null; gpsError = ""; nearMapView = null; walkLast = null; renderNearby();
   } else if (view.name === "plan") {
     refreshBusy(true);
     Promise.resolve(planSearch()).finally(() => {
@@ -541,12 +541,18 @@ function showMe(p) {
       .bindTooltip("你", { permanent: true, direction: "top", interactive: false,
         className: "meLabel", offset: [0, -10] }).openTooltip();
   if (mapKind === "near" && liveLine) {
-    const pts = liveLine.getLatLngs();
-    liveLine.setLatLngs([[p.lat, p.lon], pts[1]]);
     const sel = nearbyList && nearbyList.find(x => x.key === nearbySel);
-    const dEl = $("#nearDist");
-    if (sel && dEl) dEl.textContent =
-      `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(haversine(p.lat, p.lon, +sel.lat, +sel.long))}`;
+    if (sel && walkApplied && walkApplied.key === sel.key) {
+      // Walking route already drawn: just move its start point with the
+      // user; re-routing is throttled inside maybeWalkRoute (>30m moved).
+      liveLine.setLatLngs([[p.lat, p.lon], ...walkApplied.pts.slice(1)]);
+    } else if (sel) {
+      liveLine.setLatLngs([[p.lat, p.lon], [+sel.lat, +sel.long]]);
+      const dEl = $("#nearDist");
+      if (dEl) dEl.textContent =
+        `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(haversine(p.lat, p.lon, +sel.lat, +sel.long))}`;
+    }
+    maybeWalkRoute();
   }
 }
 function startLiveLocation() {
@@ -723,11 +729,63 @@ function renderNearby() {
        <div id="nearDist" class="nearDist"></div>
        <div id="stopList"></div>`);
   bindSeg(el);
-  if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; nearMapView = null; renderNearby(); }; return; }
+  if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; nearMapView = null; walkLast = null; renderNearby(); }; return; }
   el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => { nearbySel = b.dataset.chip; renderNearby(); });
   initNearMap();
   const selStop = nearbyList.find(s => s.key === nearbySel);
   renderStopList($("#stopList"), selStop);
+}
+/* Walking route to the selected nearby stop (OSRM foot routing on
+   OpenStreetMap data). Coordinates go to routing.openstreetmap.de only
+   while the nearby page is open with a selected stop. Throttled: a new
+   request only when the selected stop changes or the user has moved
+   >30m from the last routed position; results cached by rounded
+   coords + stop key, stale responses ignored. Straight dashed line +
+   straight-line distance stay as the loading/error fallback. */
+let walkCache = new Map(), walkApplied = null, walkLast = null,
+    walkSeq = 0, walkAbort = null;
+const walkText = (sel, dist) =>
+  `行去 ${nearbyLabel(sel)} ${fmtDist(dist)}，約 ${Math.max(1, Math.round(dist / 80))} 分鐘`;
+function applyWalk(sel, route) {
+  walkApplied = { key: sel.key, pts: route.pts, dist: route.dist };
+  if (liveLine && mapKind === "near") {
+    liveLine.setStyle({ color: "#1a73e8", weight: 4, dashArray: null, opacity: 0.9 });
+    liveLine.setLatLngs(userPos ? [[userPos.lat, userPos.lon], ...route.pts.slice(1)] : route.pts);
+  }
+  const dEl = $("#nearDist");
+  if (dEl) dEl.textContent = walkText(sel, route.dist);
+}
+function maybeWalkRoute() {
+  if (view.name !== "nearby" || nearbyMode !== "near" || mapKind !== "near" ||
+      !liveLine || !userPos || !nearbyList) return;
+  const sel = nearbyList.find(x => x.key === nearbySel);
+  if (!sel) return;
+  if (walkLast && walkLast.key === sel.key &&
+      haversine(userPos.lat, userPos.lon, walkLast.lat, walkLast.lon) <= 30) return;
+  const from = { lat: userPos.lat, lon: userPos.lon };
+  walkLast = { key: sel.key, lat: from.lat, lon: from.lon };
+  const cacheKey = `${sel.key}|${from.lat.toFixed(4)},${from.lon.toFixed(4)}`;
+  const hit = walkCache.get(cacheKey);
+  if (hit) { applyWalk(sel, hit); return; }
+  const seq = ++walkSeq;
+  if (walkAbort) walkAbort.abort();
+  walkAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const url = "https://routing.openstreetmap.de/routed-foot/route/v1/driving/" +
+    `${from.lon},${from.lat};${+sel.long},${+sel.lat}?overview=full&geometries=geojson`;
+  fetch(url, walkAbort ? { signal: walkAbort.signal } : undefined)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(j => {
+      const route = j && j.routes && j.routes[0];
+      const coords = route && route.geometry && route.geometry.coordinates;
+      if (!coords || coords.length < 2 || !isFinite(route.distance)) return;
+      const entry = { pts: coords.map(c => [c[1], c[0]]), dist: route.distance };
+      walkCache.set(cacheKey, entry);
+      if (walkCache.size > 50) walkCache.delete(walkCache.keys().next().value);
+      // Ignore if selection/page moved on while fetching.
+      if (seq !== walkSeq || view.name !== "nearby" || nearbySel !== sel.key) return;
+      applyWalk(sel, entry);
+    })
+    .catch(() => { /* keep straight dashed line + straight distance */ });
 }
 function fmtDist(m) { return m < 1000 ? `約 ${Math.round(m / 10) * 10} 米` : `約 ${(m / 1000).toFixed(1)} 公里`; }
 function initNearMap() {
@@ -762,6 +820,12 @@ function initNearMap() {
     const p = [+sel.lat, +sel.long];
     if (!pts.includes(p)) pts.push(p);
     liveLine = L.polyline([me, p], { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
+    // Same stop + near-enough position as last route: reuse it at once
+    // instead of flashing the straight line; otherwise fetch (throttled).
+    if (walkApplied && walkApplied.key === sel.key && walkLast &&
+        haversine(userPos.lat, userPos.lon, walkLast.lat, walkLast.lon) <= 30)
+      applyWalk(sel, walkApplied);
+    else { walkApplied = null; maybeWalkRoute(); }
   }
   if (nearMapView) map.setView(nearMapView.center, nearMapView.zoom);
   else map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
