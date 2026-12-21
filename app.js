@@ -583,7 +583,18 @@ function addLocateBtn(wrapSel) {
   const b = document.createElement("button");
   b.className = "locateBtn"; b.innerHTML = "<span></span>"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
   b.onclick = () => {
-    const go = p => { showMe(p); if (mapKind !== "near") startLiveLocation();
+    const go = p => {
+      if (mapKind === "near") {
+        // Rebuild nearby list around the fresh position; reset the
+        // selected stop if we have moved far from the old position.
+        if (userPos && haversine(userPos.lat, userPos.lon, p.lat, p.lon) > 300)
+          nearbySel = null;
+        userPos = p;
+        nearbyList = null; gpsError = ""; nearMapView = null; walkLast = null;
+        renderNearby();
+        return;
+      }
+      showMe(p); startLiveLocation();
       map.panTo([p.lat, p.lon], { animate: true }); };
     if (!navigator.geolocation) return;
     b.classList.add("busy");
@@ -703,7 +714,7 @@ function renderNearby() {
                     ...mergeExtraStops(extra)]
         .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
         .sort((a, b) => a.dist - b.dist).slice(0, 15);
-      nearbySel = nearbyList[0] && nearbyList[0].key;
+      if (!nearbyList.some(s => s.key === nearbySel)) nearbySel = nearbyList[0] && nearbyList[0].key;
       if (view.name === "nearby") renderNearby();
     };
     const onErr = err => {
@@ -718,8 +729,8 @@ function renderNearby() {
       if (err.code === 1) return onErr(err);
       // Second try: high accuracy, longer wait (indoor first fix can be slow)
       navigator.geolocation.getCurrentPosition(onPos, onErr,
-        { timeout: 25000, maximumAge: 300000, enableHighAccuracy: true });
-    }, { timeout: 12000, maximumAge: 300000 });
+        { timeout: 25000, maximumAge: 0, enableHighAccuracy: true });
+    }, { timeout: 12000, maximumAge: 0 });
     return;
   }
   el.innerHTML = segHTML() + (gpsError
