@@ -613,7 +613,16 @@ function renderNearby() {
       // Coordinates stay on this phone: nearest stops computed locally.
       const { latitude: lat, longitude: lon } = pos.coords;
       userPos = { lat, lon };
-      nearbyList = [...stops.values(), ...mtrStops.values()]
+      // MTR feeder data has one stop record per route at the same
+      // place (e.g. four records for one stop): merge same name+coords
+      // into one chip showing all its routes.
+      const merged = new Map();
+      for (const s of mtrStops.values()) {
+        const k = `${s.name_tc}|${s.lat}|${s.long}`;
+        if (!merged.has(k)) merged.set(k, { ...s, ids: [] });
+        merged.get(k).ids.push(s.stop);
+      }
+      nearbyList = [...stops.values(), ...merged.values()]
         .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
         .sort((a, b) => a.dist - b.dist).slice(0, 15);
       nearbySel = nearbyList[0] && nearbyList[0].stop;
@@ -646,7 +655,8 @@ function renderNearby() {
   if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; nearMapView = null; renderNearby(); }; return; }
   el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => { nearbySel = b.dataset.chip; renderNearby(); });
   initNearMap();
-  renderStopList($("#stopList"), nearbySel);
+  const selStop = nearbyList.find(s => s.stop === nearbySel);
+  renderStopList($("#stopList"), nearbySel, selStop && selStop.ids);
 }
 function fmtDist(m) { return m < 1000 ? `約 ${Math.round(m / 10) * 10} 米` : `約 ${(m / 1000).toFixed(1)} 公里`; }
 function initNearMap() {
@@ -689,9 +699,9 @@ function initNearMap() {
   addLocateBtn(".mapWrap");
   startLiveLocation();
 }
-async function renderStopList(container, stopId) {
+async function renderStopList(container, stopId, ids) {
   if (!container || !stopId) return;
-  if (mtrStops.has(stopId) && !stops.has(stopId)) return renderMtrStopList(container, stopId);
+  if (mtrStops.has(stopId) && !stops.has(stopId)) return renderMtrStopList(container, stopId, ids);
   container.innerHTML = `<div class="stopBar">${esc(stopLabel(stopId))}</div><p class="hint">載入中…</p>`;
   const poll = async () => {
     const j = await fetchJSON(`${API}/stop-eta/${stopId}`);
@@ -728,19 +738,21 @@ async function renderStopList(container, stopId) {
   };
   setPoll(poll);
 }
-async function renderMtrStopList(container, stopId) {
+async function renderMtrStopList(container, stopId, ids) {
   const name = mtrStops.get(stopId).name_tc;
   container.innerHTML = `<div class="stopBar">${esc(name)}</div><p class="hint">載入中…</p>`;
+  const idSet = new Set(ids && ids.length ? ids : [stopId]);
   const serving = extraRoutes.filter(r => r.co === "MTR" &&
-    r.mtrStops.some(x => x[0] === stopId));
+    r.mtrStops.some(x => idSet.has(x[0])))
+    .map(r => ({ ...r, stopId: r.mtrStops.find(x => idSet.has(x[0]))[0] }));
   const poll = async () => {
     const rows = await Promise.all(serving.map(async r => ({
-      r, items: await routeEta(stopId, r.route, r.bound, r.svc, "MTR").catch(() => []) })));
+      r, items: await routeEta(r.stopId, r.route, r.bound, r.svc, "MTR").catch(() => []) })));
     rows.sort((a, b) => (a.items[0]?.ts ?? 1e15) - (b.items[0]?.ts ?? 1e15) ||
       a.r.route.localeCompare(b.r.route, "en", { numeric: true }));
     container.innerHTML = `<div class="stopBar">${esc(name)}</div>` +
       (rows.length ? rows.map(({ r, items }) => {
-        const f = { co: "MTR", route: r.route, bound: r.bound, svc: r.svc, stop: stopId,
+        const f = { co: "MTR", route: r.route, bound: r.bound, svc: r.svc, stop: r.stopId,
                     dest: r.dest_tc, stopName: name, code: "" };
         return `<div class="row ${items.length ? "" : "grey"}">
           <div class="routeNo">${esc(r.route)}</div>
@@ -754,7 +766,7 @@ async function renderMtrStopList(container, stopId) {
       if (e.target.closest("[data-fav]")) return;
       const r = rows[i].r;
       go({ name: "route", co: "MTR", route: r.route, bound: r.bound, svc: r.svc,
-           selStop: stopId, tab: "nearby", back: { name: "nearby" } });
+           selStop: r.stopId, tab: "nearby", back: { name: "nearby" } });
     });
   };
   setPoll(poll);
