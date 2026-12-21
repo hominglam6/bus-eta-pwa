@@ -584,16 +584,7 @@ function addLocateBtn(wrapSel) {
   b.className = "locateBtn"; b.innerHTML = "<span></span>"; b.title = "我喺邊"; b.setAttribute("aria-label", "定位我喺邊");
   b.onclick = () => {
     const go = p => {
-      if (mapKind === "near") {
-        // Rebuild nearby list around the fresh position; reset the
-        // selected stop if we have moved far from the old position.
-        if (userPos && haversine(userPos.lat, userPos.lon, p.lat, p.lon) > 300)
-          nearbySel = null;
-        userPos = p;
-        nearbyList = null; gpsError = ""; nearMapView = null; walkLast = null;
-        renderNearby();
-        return;
-      }
+      if (mapKind === "near") { recalcNearby(p); return; }
       showMe(p); startLiveLocation();
       map.panTo([p.lat, p.lon], { animate: true }); };
     if (!navigator.geolocation) return;
@@ -694,6 +685,22 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports.mergeExtraStops = mergeExtraStops;
 }
 const nearbyLabel = s => s.co ? s.name_tc : (stopCode(s.stop) || s.name_tc);
+function nearestStops(lat, lon) {
+  const extra = [...mtrStops.values()];
+  for (const [k, [name, slat, slon]] of Object.entries(ctbNlb.stops || {})) {
+    const [co, stop] = k.split("|");
+    extra.push({ stop, name_tc: name, lat: slat, long: slon, co });
+  }
+  return [...[...stops.values()].map(s => ({ ...s, key: "KMB|" + s.stop })),
+          ...mergeExtraStops(extra)]
+    .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
+    .sort((a, b) => a.dist - b.dist).slice(0, 15);
+}
+const nearbyChipsHTML = () => nearbyList.map(s =>
+  `<button data-chip="${esc(s.key)}" class="${s.key === nearbySel ? "active" : ""}">${esc(nearbyLabel(s))}</button>`).join("");
+function bindNearbyChips(el) {
+  bindNearbyChips(el);
+}
 function renderNearby() {
   $("#title").textContent = "鄰近";
   if (nearbyMode === "search") return renderStopSearch();
@@ -705,15 +712,7 @@ function renderNearby() {
       // Coordinates stay on this phone: nearest stops computed locally.
       const { latitude: lat, longitude: lon } = pos.coords;
       userPos = { lat, lon };
-      const extra = [...mtrStops.values()];
-      for (const [k, [name, slat, slon]] of Object.entries(ctbNlb.stops || {})) {
-        const [co, stop] = k.split("|");
-        extra.push({ stop, name_tc: name, lat: slat, long: slon, co });
-      }
-      nearbyList = [...[...stops.values()].map(s => ({ ...s, key: "KMB|" + s.stop })),
-                    ...mergeExtraStops(extra)]
-        .map(s => ({ ...s, dist: haversine(lat, lon, +s.lat, +s.long) }))
-        .sort((a, b) => a.dist - b.dist).slice(0, 15);
+      nearbyList = nearestStops(lat, lon);
       if (!nearbyList.some(s => s.key === nearbySel)) nearbySel = nearbyList[0] && nearbyList[0].key;
       if (view.name === "nearby") renderNearby();
     };
@@ -735,14 +734,13 @@ function renderNearby() {
   }
   el.innerHTML = segHTML() + (gpsError
     ? `<p class="hint">${esc(gpsError)}<br><button class="removeBtn" id="retryGps">再試定位</button></p>`
-    : `<div class="chips">${nearbyList.map(s =>
-        `<button data-chip="${esc(s.key)}" class="${s.key === nearbySel ? "active" : ""}">${esc(nearbyLabel(s))}</button>`).join("")}</div>
+    : `<div class="chips" id="nearChips">${nearbyChipsHTML()}</div>
        <div class="mapWrap"><div id="nearMap"></div></div>
        <div id="nearDist" class="nearDist"></div>
        <div id="stopList"></div>`);
   bindSeg(el);
   if (gpsError) { $("#retryGps").onclick = () => { gpsError = ""; nearbyList = null; nearMapView = null; walkLast = null; renderNearby(); }; return; }
-  el.querySelectorAll("[data-chip]").forEach(b => b.onclick = () => { nearbySel = b.dataset.chip; renderNearby(); });
+  bindNearbyChips(el);
   initNearMap();
   const selStop = nearbyList.find(s => s.key === nearbySel);
   renderStopList($("#stopList"), selStop);
@@ -800,22 +798,13 @@ function maybeWalkRoute() {
     .catch(() => { /* keep straight dashed line + straight distance */ });
 }
 function fmtDist(m) { return m < 1000 ? `約 ${Math.round(m / 10) * 10} 米` : `約 ${(m / 1000).toFixed(1)} 公里`; }
-function initNearMap() {
-  const sel = nearbyList.find(s => s.key === nearbySel);
-  const dEl = $("#nearDist");
-  if (sel && dEl) dEl.textContent = `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(sel.dist)}`;
-  if (!window.L || !userPos) return;
-  if (map) { if (mapKind === "near") nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
-  mapKind = "near"; meMarker = null;
-  map = L.map("nearMap", { attributionControl: true });
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
-  const me = [userPos.lat, userPos.lon];
-  meMarker = L.marker(me, { icon: meIcon(), interactive: false }).addTo(map)
-    .bindTooltip("你", { permanent: true, direction: "top", interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
-  const pts = [me];
+let nearMarkerLayers = [];
+function drawNearMarkers() {
+  if (!map || !window.L) return;
+  nearMarkerLayers.forEach(m => map.removeLayer(m));
+  nearMarkerLayers = [];
   nearbyList.slice(0, 10).forEach(s => {
-    const p = [+s.lat, +s.long]; pts.push(p);
+    const p = [+s.lat, +s.long];
     const isSel = s.key === nearbySel;
     const m = L.circleMarker(p, { radius: isSel ? 9 : 6,
       color: isSel ? "#d9232e" : "#5f7a89", weight: 2,
@@ -827,10 +816,63 @@ function initNearMap() {
       fillColor: "#000", fillOpacity: 0 }).addTo(map);
     hit.on("click", () => { nearbySel = s.key; renderNearby(); });
     m.on("click", () => { nearbySel = s.key; renderNearby(); });
+    nearMarkerLayers.push(m, hit);
   });
+}
+/* Locate button on nearby: recalculate nearest stops in place around
+   the fresh position — no full-page rebuild/flash. Selection kept if
+   still in the nearest 15, otherwise reset to the nearest stop. */
+function recalcNearby(p) {
+  const prevSel = nearbySel;
+  userPos = p;
+  nearbyList = nearestStops(p.lat, p.lon);
+  if (!nearbyList.some(s => s.key === nearbySel))
+    nearbySel = nearbyList[0] && nearbyList[0].key;
+  const sel = nearbyList.find(s => s.key === nearbySel);
+  const chips = $("#nearChips");
+  if (chips) { chips.innerHTML = nearbyChipsHTML(); bindNearbyChips(chips);
+    const act = chips.querySelector(".active");
+    if (act) chips.scrollLeft = Math.max(0, act.offsetLeft - 12); }
+  if (map && mapKind === "near" && window.L) {
+    if (meMarker) meMarker.setLatLng([p.lat, p.lon]);
+    drawNearMarkers();
+    if (sel) {
+      const sp = [+sel.lat, +sel.long];
+      const reuseWalk = walkApplied && walkApplied.key === sel.key && walkLast &&
+        haversine(p.lat, p.lon, walkLast.lat, walkLast.lon) <= 30;
+      if (!liveLine)
+        liveLine = L.polyline([[p.lat, p.lon], sp],
+          { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
+      if (reuseWalk) applyWalk(sel, walkApplied);
+      else {
+        walkApplied = null; walkLast = null;
+        liveLine.setStyle({ color: "#1a73e8", weight: 3, dashArray: "6 6", opacity: 1 });
+        liveLine.setLatLngs([[p.lat, p.lon], sp]);
+        const dEl = $("#nearDist");
+        if (dEl) dEl.textContent = `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(sel.dist)}`;
+        maybeWalkRoute();
+      }
+    }
+    map.setView([p.lat, p.lon], Math.max(map.getZoom() || 17, 15), { animate: true });
+  }
+  if (sel && nearbySel !== prevSel) renderStopList($("#stopList"), sel);
+}
+function initNearMap() {
+  const sel = nearbyList.find(s => s.key === nearbySel);
+  const dEl = $("#nearDist");
+  if (sel && dEl) dEl.textContent = `你同 ${nearbyLabel(sel)} 直線距離${fmtDist(sel.dist)}`;
+  if (!window.L || !userPos) return;
+  if (map) { if (mapKind === "near") nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
+  mapKind = "near"; meMarker = null; nearMarkerLayers = []; liveLine = null;
+  map = L.map("nearMap", { attributionControl: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  const me = [userPos.lat, userPos.lon];
+  meMarker = L.marker(me, { icon: meIcon(), interactive: false }).addTo(map)
+    .bindTooltip("你", { permanent: true, direction: "top", interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
+  drawNearMarkers();
   if (sel) {
     const p = [+sel.lat, +sel.long];
-    if (!pts.includes(p)) pts.push(p);
     liveLine = L.polyline([me, p], { color: "#1a73e8", weight: 3, dashArray: "6 6" }).addTo(map);
     // Same stop + near-enough position as last route: reuse it at once
     // instead of flashing the straight line; otherwise fetch (throttled).
