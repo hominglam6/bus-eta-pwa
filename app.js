@@ -233,7 +233,13 @@ async function runPoll() {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) runPoll(); });
 window.addEventListener("focus", runPoll);
-$("#refreshBtn").onclick = runPoll;
+$("#refreshBtn").onclick = () => {
+  // On the nearby page, refresh means re-locate and rebuild the stop
+  // list (ETA already auto-refreshes every 5s elsewhere).
+  if (view.name === "nearby" && nearbyMode === "near") {
+    nearbyList = null; gpsError = ""; nearMapView = null; renderNearby();
+  } else runPoll();
+};
 function setPoll(fn) {
   pollFn = fn;
   $("#updatedBar").hidden = !fn;
