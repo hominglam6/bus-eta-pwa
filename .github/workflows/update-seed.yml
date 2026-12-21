@@ -30,10 +30,11 @@ jobs:
         run: python3 tools/generate-seed.py
       - name: Regenerate MTR feeder routes
         run: python3 tools/generate-mtr-seed.py
-      - name: Regenerate Citybus fares
-        run: python3 tools/generate-ctb-fares.py
       - name: Regenerate Citybus/NLB stops
         run: python3 tools/generate-ctb-nlb-seed.py
+      # Fares align to the CTB/NLB seed stop sequences, so run after it.
+      - name: Regenerate Citybus fares
+        run: python3 tools/generate-ctb-fares.py
       - name: Sanity check (fail instead of committing a broken seed)
         run: |
           python3 - <<'PY'
@@ -41,15 +42,19 @@ jobs:
           seed = json.load(open("data/stop-codes.json", encoding="utf-8"))
           mtr = json.load(open("data/mtr-bus.json", encoding="utf-8"))
           ctb_nlb = json.load(open("data/ctb-nlb.json", encoding="utf-8"))
+          ctb_fares = json.load(open("data/ctb-fares.json", encoding="utf-8"))
           print("kmb routes", len(seed["routes"]), "coded stops", len(seed["stops"]))
           print("mtr route-directions", len(mtr["routes"]))
           print("ctb/nlb route-directions", len(ctb_nlb["routes"]), "stops", len(ctb_nlb["stops"]))
+          print("ctb fare directions", len(ctb_fares["routes"]))
           if len(seed["routes"]) < 1400 or len(seed["stops"]) < 5000:
               sys.exit("KMB seed looks incomplete, not committing")
           if len(mtr["routes"]) < 40:
               sys.exit("MTR seed looks incomplete, not committing")
           if len(ctb_nlb["routes"]) < 600 or len(ctb_nlb["stops"]) < 2000:
               sys.exit("CTB/NLB seed looks incomplete, not committing")
+          if len(ctb_fares["routes"]) < 500:
+              sys.exit("CTB fares seed looks incomplete, not committing")
           PY
       - name: Commit if changed
         run: |
