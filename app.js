@@ -1796,7 +1796,6 @@ function drawPlanJourney(idx, scrollTop) {
       } catch { /* straight fallback below */ }
       draw(pts && pts.length > 1 ? pts : [[board.lat, board.lon], [alight.lat, alight.lon]],
         { color: CO_COLOR[coClass(r.co, r.route)], weight: 5, opacity: .9 });
-      if (seq === journeySeq && planMap) planMap.fitBounds(bounds, { padding: [36, 36] });
     })();
     for (const [a, b] of [[from, board], [alight, to]]) {
       const dash = draw([[a.lat, a.lon], [b.lat, b.lon]], dashOpts);
@@ -1823,7 +1822,16 @@ function drawPlanJourney(idx, scrollTop) {
   }
   journeyLabel(layer, from, "起點", "#1a73e8");
   journeyLabel(layer, to, "終點", "#d9232e");
-  planMap.fitBounds(bounds, { padding: [36, 36] });
+  // Zoom to the first walking leg (origin -> first boarding stop) so the
+  // user can see where to walk first; whole route still drawn.
+  let firstBoard = null;
+  if (r.kind === "direct") firstBoard = { lat: r.board.lat, lon: r.board.long };
+  else { const bl = r.it.legs.find(l => l.mode !== "WALK");
+         if (bl) firstBoard = bl.from; }
+  if (firstBoard)
+    planMap.fitBounds([[from.lat, from.lon], [firstBoard.lat, firstBoard.lon]],
+      { padding: [48, 48], maxZoom: 17 });
+  else planMap.fitBounds(bounds, { padding: [36, 36] });
   if (scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
   startJourneyWatch();
 }
