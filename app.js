@@ -1231,12 +1231,12 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
   const rideMins = (stopsBetween, straightM) =>
     Math.max(2, stopsBetween * 1.1, straightM / 450);
   const out = [];
-  const consider = (co, route, bound, svc, dest, board, alight, stopsBetween, fare) => {
+  const consider = (co, route, bound, svc, dest, board, alight, stopsBetween, fare, boardIdx = 0) => {
     if (!board || !alight || board.stop === alight.stop || stopsBetween < 1) return;
     const straight = planDistM(board.lat, board.long, alight.lat, alight.long);
     if (straight < 250 && stopsBetween < 2) return;
     const ride = rideMins(stopsBetween, straight);
-    out.push({ kind: "direct", co, route, bound, svc, dest, board, alight, fare,
+    out.push({ kind: "direct", co, route, bound, svc, dest, board, alight, fare, boardIdx,
       stopsBetween, walkFromM: board.dist, walkToM: alight.dist, rideMins: ride,
       totalMins: walkMins(board.dist) + ride + walkMins(alight.dist) });
   };
@@ -1258,7 +1258,7 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
       });
     });
     if (best) consider("MTR", r.route, r.bound, r.svc, r.dest_tc,
-      best.board, best.alight, best.j - best.i, parseFloat(r.fare) || null);
+      best.board, best.alight, best.j - best.i, parseFloat(r.fare) || null, best.i);
   }
   // CTB/NLB: seed route = ordered gov stop ids, coords in seed stops.
   // Prefilter to stops within radius first: 690 CTB directions with up
@@ -1290,7 +1290,7 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
           fare = parseFloat(fares[best.i]) || null;
       }
       consider(r.co, r.route, r.bound, r.svc, r.dest,
-        best.board, best.alight, best.j - best.i, fare);
+        best.board, best.alight, best.j - best.i, fare, best.i);
     }
   }
   // KMB/LWB: seed route = ordered stop codes; nearby catalogue stops give
@@ -1311,32 +1311,55 @@ function findDirectRoutes(from, to, src, radiusM = 800) {
   if (fromCodes.size && toCodes.size) {
     for (const [key, v] of Object.entries(src.kmbSeedRoutes || {})) {
       const codes = (v.c || "").split(",");
-      let best = null;
+      const pairs = [];
       codes.forEach((code, i) => {
         const board = fromCodes.get(code); if (!board) return;
         codes.forEach((code2, j) => {
           if (j <= i) return;
           const alight = toCodes.get(code2); if (!alight) return;
           const score = board.dist + alight.dist + (j - i) * 60;
-          if (!best || score < best.score) best = { score, board, alight, n: j - i, i };
+          pairs.push({ score, board, alight, n: j - i, i });
         });
       });
-      if (best) {
+      if (pairs.length) {
         const [route, bound, svc] = key.split("|");
         const fares = (v.f || "").split(",");
-        consider(undefined, route, bound, svc, (src.kmbDest || {})[key] || "",
-          best.board, best.alight, best.n, parseFloat(fares[best.i]) || null);
+        const best = pairs.reduce((a, b) => b.score < a.score ? b : a);
+        const emit = p => consider(undefined, route, bound, svc,
+          (src.kmbDest || {})[key] || "", p.board, p.alight, p.n,
+          parseFloat(fares[p.i]) || null, p.i);
+        emit(best);
+        // Also keep an earlier boarding stop with a similar walk: the
+        // score above prefers boarding later (fewer stops), but the same
+        // bus passes the earlier stop minutes sooner, so walk+wait can
+        // be much better there (e.g. 259D at Sun Tuen Mun Centre vs
+        // Regency Bay). ETA check later keeps only the better card.
+        const alt = pairs.filter(p => p.i < best.i &&
+            p.board.stop !== best.board.stop &&
+            p.board.dist <= best.board.dist + 400)
+          .sort((a, b) => a.board.dist - b.board.dist || a.i - b.i)[0];
+        if (alt) emit(alt);
       }
     }
   }
   const byRoute = new Map();
   for (const d of out) {
     const k = `${d.co || ""}|${d.route}|${d.bound}`;
-    if (!byRoute.has(k) || d.totalMins < byRoute.get(k).totalMins) byRoute.set(k, d);
+    if (!byRoute.has(k)) byRoute.set(k, []);
+    byRoute.get(k).push(d);
+  }
+  const deduped = [];
+  for (const list of byRoute.values()) {
+    list.sort((a, b) => a.totalMins - b.totalMins);
+    deduped.push(list[0]);
+    const alt = list.slice(1).filter(d => d.board.stop !== list[0].board.stop &&
+        d.boardIdx < list[0].boardIdx)
+      .sort((a, b) => a.boardIdx - b.boardIdx)[0];
+    if (alt) deduped.push(alt);
   }
   // Keep 12 candidates: no-service ones are hidden after the ETA check,
   // so a top-6 cut here can drop a good route (e.g. 59M) entirely.
-  return [...byRoute.values()].sort((a, b) => a.totalMins - b.totalMins).slice(0, 12);
+  return deduped.sort((a, b) => a.totalMins - b.totalMins).slice(0, 14);
 }
 if (typeof module !== "undefined" && module.exports) {
   module.exports.findDirectRoutes = findDirectRoutes;
@@ -1451,8 +1474,16 @@ async function planSearch() {
   // Sort by arrival time (earliest first), not journey duration: a
   // longer ride leaving now can still arrive before a short one later.
   const nowMs = Date.now();
+  const directBest = new Map();
+  for (const d of direct) {
+    const k = `${d.co || ""}|${d.route}|${d.bound}`;
+    const cur = directBest.get(k);
+    if (!cur || (cur.noEta && !d.noEta) ||
+        (!d.noEta && d.totalMins < cur.totalMins)) directBest.set(k, d);
+  }
   const merged = [
-    ...direct.filter(d => !d.noEta).map(d => ({ ...d, arrMs: nowMs + d.totalMins * 60000 })),
+    ...[...directBest.values()].filter(d => !d.noEta)
+      .map(d => ({ ...d, arrMs: nowMs + d.totalMins * 60000 })),
     ...its.map(it => ({ kind: "itin", it, arrMs: new Date(it.endTime).getTime() })),
   ].sort((a, b) => a.arrMs - b.arrMs).slice(0, 8);
   planState.results = merged.length ? merged : null;
