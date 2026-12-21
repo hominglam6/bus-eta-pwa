@@ -245,6 +245,12 @@ $("#refreshBtn").onclick = () => {
   // list (ETA already auto-refreshes every 5s elsewhere).
   if (view.name === "nearby" && nearbyMode === "near") {
     nearbyList = null; gpsError = ""; nearMapView = null; renderNearby();
+  } else if (view.name === "plan") {
+    refreshBusy(true);
+    Promise.resolve(planSearch()).finally(() => {
+      $("#updatedAt").textContent = "更新於 " + new Date().toLocaleTimeString("zh-HK", { hour12: false });
+      refreshBusy(false);
+    });
   } else runPoll();
 };
 function setPoll(fn) {
@@ -901,6 +907,7 @@ function planFieldHTML(which, label) {
     <div class="planSugg" id="sugg-${which}" hidden></div></div>`;
 }
 function renderPlan() {
+  $("#updatedBar").hidden = false;
   $("#title").textContent = "規劃";
   const el = $("#view");
   el.innerHTML = `
