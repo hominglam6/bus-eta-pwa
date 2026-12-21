@@ -1632,19 +1632,22 @@ function planResultsHTML() {
 const planZhCache = new Map();
 async function resolveLegZh(leg) {
   const co = AGENCY_CO[leg.agencyId];
-  if (!(leg.agencyId in AGENCY_CO) || !leg.routeShortName) return null;
+  if (!leg.routeShortName) return null;
   const key = [leg.agencyId, leg.routeShortName,
     leg.from.lat.toFixed(5), leg.from.lon.toFixed(5),
     leg.to.lat.toFixed(5), leg.to.lon.toFixed(5)].join("|");
   if (planZhCache.has(key)) return planZhCache.get(key);
   let best = null;
-  const cands = allRoutes().filter(r => (r.co || "") === (co || "") &&
-    r.route === leg.routeShortName);
+  let cands = (leg.agencyId in AGENCY_CO)
+    ? allRoutes().filter(r => (r.co || "") === (co || "") &&
+        r.route === leg.routeShortName)
+    : [];
+  if (!cands.length) cands = allRoutes().filter(r => r.route === leg.routeShortName);
   await Promise.all(cands.map(async r => {
     const svc = r.service_type ?? r.svc;
-    const rKey = `${co || ""}|${r.route}|${r.bound}|${svc}`;
+    const rKey = `${r.co || ""}|${r.route}|${r.bound}|${svc}`;
     try {
-      if (!routeCache[rKey]) routeCache[rKey] = await routeStopList(co, r.route, r.bound, svc, r);
+      if (!routeCache[rKey]) routeCache[rKey] = await routeStopList(r.co, r.route, r.bound, svc, r);
     } catch { return; }
     const list = routeCache[rKey];
     let bi = -1, ai = -1, bd = 1e9, ad = 1e9;
@@ -1660,6 +1663,25 @@ async function resolveLegZh(leg) {
     if (!best || score < best.score)
       best = { score, dest: r.dest_tc, board: list[bi].name, alight: list[ai].name, fare: parseFloat(list[bi].fare) || null };
   }));
+  if (!best) {
+    // Fallback: nearest own stop by coordinates (any operator), e.g.
+    // MTR feeder legs whose agency id does not match our catalogue.
+    const nearName = (lat, lon) => {
+      let bn = null, bd = 300;
+      const scan = (name, slat, slon) => {
+        const d = haversine(lat, lon, +slat, +slon);
+        if (d < bd) { bd = d; bn = name; } };
+      for (const st of stops.values()) scan(st.name_tc, st.lat, st.long);
+      for (const st of mtrStops.values()) scan(st.name_tc, st.lat, st.long);
+      for (const [k, v] of Object.entries(ctbNlb.stops || {})) scan(v[0], v[1], v[2]);
+      return bn;
+    };
+    const board = nearName(leg.from.lat, leg.from.lon);
+    const alight = nearName(leg.to.lat, leg.to.lon);
+    if (board || alight)
+      best = { dest: leg.routeLongName || "", board: board || leg.from.name,
+               alight: alight || leg.to.name, fare: null };
+  }
   const zh = best ? { dest: best.dest, board: best.board, alight: best.alight, fare: best.fare } : null;
   planZhCache.set(key, zh);
   return zh;
@@ -1677,7 +1699,7 @@ async function enrichPlanNames(its) {
   const box = $("#planResults");
   if (box) { box.innerHTML = planResultsHTML(); bindPlanLegs($("#view")); }
 }
-const AGENCY_CO = { KMB: undefined, LWB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR" };
+const AGENCY_CO = { KMB: undefined, LWB: undefined, CTB: "CTB", NLB: "NLB", MTR: "MTR", MTRB: "MTR", "MTR Bus": "MTR" };
 function bindPlanLegs(el) {
   el.querySelectorAll("[data-plan-map]").forEach(b => b.onclick = () =>
     drawPlanJourney(+b.dataset.planMap, true));
@@ -1695,10 +1717,15 @@ function bindPlanLegs(el) {
   el.querySelectorAll("[data-leg]").forEach(b => b.onclick = async () => {
     const [idx, li] = b.dataset.leg.split("|").map(Number);
     const leg = planState.results[idx].it.legs[li];
-    const co = AGENCY_CO[leg.agencyId];
-    if (!(leg.agencyId in AGENCY_CO)) { toast("呢條線唔喺我哋目錄入面"); return; }
-    const cands = allRoutes().filter(r => (r.co || "") === (co || "") &&
-      r.route === leg.routeShortName);
+    let co = AGENCY_CO[leg.agencyId];
+    let cands = (leg.agencyId in AGENCY_CO)
+      ? allRoutes().filter(r => (r.co || "") === (co || "") &&
+          r.route === leg.routeShortName)
+      : [];
+    if (!cands.length) { // agency id mismatch: try any operator
+      cands = allRoutes().filter(r => r.route === leg.routeShortName);
+      if (cands.length) co = cands[0].co;
+    }
     if (!cands.length) { toast("呢條線唔喺我哋目錄入面"); return; }
     toast("開緊路線頁…");
     // Match direction/service by nearest boarding stop to the leg origin.
