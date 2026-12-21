@@ -840,7 +840,7 @@ function initNearMap() {
     else { walkApplied = null; maybeWalkRoute(); }
   }
   if (nearMapView) map.setView(nearMapView.center, nearMapView.zoom);
-  else map.fitBounds(pts, { padding: [36, 36], maxZoom: 17 });
+  else map.setView(me, 17); // centre on user, stops around
   map.on("moveend zoomend", () => { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; });
   addLocateBtn(".mapWrap");
   startHeading(); // nearby: position fixed on entry/refresh, no auto-update
