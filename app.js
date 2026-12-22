@@ -337,7 +337,7 @@ async function loadTrafficNews() {
     if (view.name !== "home" || !$("#trafficNews")) return;
     const list = trafficAll ? trafficCache : trafficCache.slice(0, 5);
     $("#trafficNews").innerHTML = list.length
-      ? list.map(x => `<div class="newsRow"><span class="newsTime">${esc(x.time)}</span><span>${x.title ? `<b>${esc(x.title)}</b>${x.status ? `（${esc(x.status)}）` : ""}<br>` : ""}${esc(x.text)}</span></div>`).join("") +
+      ? list.map(x => `<div class="newsRow"><div class="newsTitle">${esc(x.title || x.text.split(/[，。]/)[0])} (${esc(x.time)}${x.status ? " " + esc(x.status) : ""})</div><div class="newsText">${esc(x.text)}</div></div>`).join("") +
         (trafficCache.length > 5 && !trafficAll
           ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${trafficCache.length} 條</div><span class="chev">›</span></button>` : "")
       : `<p class="hint">暫時冇道路事故消息。</p>`;

@@ -204,5 +204,7 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .planHeadBtn{align-items:center}
 
 
-.newsRow{display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid #eee;font-size:15px;line-height:1.45}
+.newsRow{padding:12px 14px;border-bottom:1px solid #eee}
+.newsTitle{font-size:19px;font-weight:700;line-height:1.4}
+.newsText{font-size:17px;line-height:1.5;color:#333;margin-top:4px}
 .newsTime{color:#888;white-space:nowrap;font-size:13px;padding-top:2px}
