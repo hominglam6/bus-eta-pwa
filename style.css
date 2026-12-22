@@ -212,3 +212,8 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 #trafficRefresh{position:fixed;right:16px;bottom:84px;width:52px;height:52px;border-radius:50%;border:1px solid #ddd;background:#fff;font-size:26px;box-shadow:0 2px 8px rgba(0,0,0,.18);z-index:5}
 #trafficRefresh.spinning{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+.trafficTabs{display:flex;gap:8px;padding:10px 14px}
+.trafficTab{flex:1;padding:10px 0;font-size:17px;border:1px solid #ccc;border-radius:10px;background:#fff}
+.trafficTab.on{background:#d9232e;color:#fff;border-color:#d9232e;font-weight:700}
+#trafficRefresh{display:flex;align-items:center;justify-content:center;padding:0}
