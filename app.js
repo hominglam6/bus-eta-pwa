@@ -369,7 +369,7 @@ async function fetchLiveTraffic() {
       if (!text || !/交通意外|車輛故障|封閉|解封|行車緩慢|交通繁忙|交通擠塞|改道|水管|緊急維修|恢復正常/.test(text) ||
           /渡輪|高速鐵路|鐵路綫|列車|航線/.test(text)) return;
       if (out.some(x => text.slice(0, 30) && x.text.includes(text.slice(0, 30)))) return;
-      out.push({ time: now, title: trafficTitle(text), status: "", text });
+      out.push({ time: "", title: trafficTitle(text), status: "", text });
     });
   } catch { /* archive only */ }
   return out;
@@ -397,7 +397,7 @@ async function loadTrafficNews(force) {
     const tabs = ["全部", "港島", "九龍", "新界"].map(r =>
       `<button class="trafficTab${trafficTab === r ? " on" : ""}" data-ttab="${r}">${r}</button>`).join("");
     $("#trafficNews").innerHTML = `<div class="trafficTabs">${tabs}</div>` + (list.length
-      ? list.map(x => `<div class="newsRow"><div class="newsTitle">${esc(x.title || x.text.split(/[，。]/)[0])} (${esc(x.time)}${x.status ? " " + esc(x.status) : ""})</div><div class="newsText">${esc(x.text)}</div></div>`).join("") +
+      ? list.map(x => `<div class="newsRow"><div class="newsTitle">${esc(x.title || x.text.split(/[，。]/)[0])} ${x.time ? `(${esc(x.time)}${x.status ? " " + esc(x.status) : ""})` : ""}</div><div class="newsText">${esc(x.text)}</div></div>`).join("") +
         (filtered.length > 5 && !trafficAll
           ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${filtered.length} 條</div><span class="chev">›</span></button>` : "")
       : `<p class="hint">暫時冇道路事故消息。</p>`) +
