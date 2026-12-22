@@ -332,7 +332,7 @@ const TRAFFIC_REGIONS = {
   "新界": /新界|屯門|元朗|天水圍|荃灣|葵涌|青衣|沙田|大圍|馬鞍山|大埔|粉嶺|上水|西貢|將軍澳|調景嶺|坑口|寶琳|東涌|大嶼山|機場|屯門公路|青山公路|元朗公路|粉嶺公路|吐露港|大埔公路|沙田路|城門隧道|大欖隧道|汀九橋|青馬大橋|龍富路|東涌道|北大嶼山|新田公路|古洞|落馬洲|文錦渡|沙頭角|打鼓嶺|流浮山|洪水橋|錦田|石崗|大帽山|荃錦公路|西貢公路|清水灣道|將軍澳道|寶琳路|環保大道|德士古道/,
 };
 function trafficRegion(x) {
-  const t = (x.title || "") + x.text;
+  const t = x.title || x.text;
   for (const [r, re] of Object.entries(TRAFFIC_REGIONS)) if (re.test(t)) return r;
   return "";
 }
