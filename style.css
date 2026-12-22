@@ -218,3 +218,6 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .trafficTab{flex:1;padding:10px 0;font-size:17px;border:1px solid #ccc;border-radius:10px;background:#fff}
 .trafficTab.on{background:#d9232e;color:#fff;border-color:#d9232e;font-weight:700}
 #trafficRefresh{display:flex;align-items:center;justify-content:center;padding:0}
+
+.newsRow.alert .newsTitle{animation:alertPulse 2s ease-in-out infinite}
+@keyframes alertPulse{0%,100%{opacity:1}50%{opacity:.45}}
