@@ -331,26 +331,13 @@ async function loadTrafficNews() {
   if (!box) return;
   try {
     if (!trafficCache || Date.now() - trafficAt > 120000) {
-      const xml = await (await fetch(
-        "https://www.td.gov.hk/tc/special_news/trafficnews.xml",
-        { signal: AbortSignal.timeout(10000) })).text();
-      const doc = new DOMParser().parseFromString(xml, "text/xml");
-      const get = (m, t) => (m.querySelector(t)?.textContent || "").trim();
-      trafficCache = [...doc.querySelectorAll("message")].map(m => ({
-        time: get(m, "ANNOUNCEMENT_DATE").slice(11, 16),
-        status: get(m, "INCIDENT_STATUS_CN"),
-        detail: get(m, "INCIDENT_DETAIL_CN"),
-        loc: get(m, "LOCATION_CN"),
-        near: get(m, "NEAR_LANDMARK_CN"),
-        text: get(m, "CONTENT_CN"),
-      })).filter(x => x.text)
-        .sort((a, b) => b.time.localeCompare(a.time));
+      trafficCache = await fetchJSON("data/traffic.json?t=" + Date.now());
       trafficAt = Date.now();
     }
     if (view.name !== "home" || !$("#trafficNews")) return;
     const list = trafficAll ? trafficCache : trafficCache.slice(0, 5);
     $("#trafficNews").innerHTML = list.length
-      ? list.map(x => `<div class="newsRow"><span class="newsTime">${esc(x.time)}</span><span><b>${esc(x.detail)}：${esc(x.loc)}${x.near ? "近" + esc(x.near) : ""}</b>${x.status ? `（${esc(x.status)}）` : ""}<br>${esc(x.text)}</span></div>`).join("") +
+      ? list.map(x => `<div class="newsRow"><span class="newsTime">${esc(x.time)}</span><span>${x.title ? `<b>${esc(x.title)}</b>${x.status ? `（${esc(x.status)}）` : ""}<br>` : ""}${esc(x.text)}</span></div>`).join("") +
         (trafficCache.length > 5 && !trafficAll
           ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${trafficCache.length} 條</div><span class="chev">›</span></button>` : "")
       : `<p class="hint">暫時冇道路事故消息。</p>`;
