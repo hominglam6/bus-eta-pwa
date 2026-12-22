@@ -210,7 +210,8 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .newsTime{color:#888;white-space:nowrap;font-size:13px;padding-top:2px}
 
 #trafficRefresh{position:fixed;right:16px;bottom:84px;width:52px;height:52px;border-radius:50%;border:1px solid #ddd;background:#fff;font-size:26px;box-shadow:0 2px 8px rgba(0,0,0,.18);z-index:5}
-#trafficRefresh.spinning{animation:spin 1s linear infinite}
+#trafficRefresh.spinning svg{animation:spin .8s linear infinite}
+#trafficRefresh:disabled{opacity:.45}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 .trafficTabs{display:flex;gap:8px;padding:10px 14px}

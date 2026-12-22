@@ -407,8 +407,17 @@ async function loadTrafficNews(force) {
     const more = $("#trafficMore");
     if (more) more.onclick = () => { trafficAll = true; loadTrafficNews(); };
     $("#trafficRefresh").onclick = async e => {
-      e.currentTarget.classList.add("spinning");
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.classList.add("spinning");
+      const t0 = Date.now();
       await loadTrafficNews(true);
+      const wait = Math.max(0, 1200 - (Date.now() - t0));
+      setTimeout(() => {
+        const b = $("#trafficRefresh");
+        if (b) { b.disabled = false; b.classList.remove("spinning"); }
+      }, wait);
     };
   } catch {
     if ($("#trafficNews")) $("#trafficNews").innerHTML =
