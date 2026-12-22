@@ -317,11 +317,43 @@ function renderHome() {
         <div class="dest"><span class="to">往</span> <span class="name">${esc(r.dest)}${r.co ? ` - ${CO_LABEL[r.co]}` : ""}</span></div>
         <span class="chev">›</span></button>`).join("");
   }
+  h += `<div class="sectionTitle">交通消息</div><div id="trafficNews"><p class="hint">載入中…</p></div>`;
   el.innerHTML = h;
+  loadTrafficNews();
   el.querySelectorAll("[data-recent]").forEach(b => b.onclick = () => {
     const [co, route, bound, svc] = b.dataset.recent.split("|");
     go({ name: "route", co: co || undefined, route, bound, svc, tab: "home", back: { name: "home" } });
   });
+}
+let trafficCache = null, trafficAt = 0, trafficAll = false;
+async function loadTrafficNews() {
+  const box = $("#trafficNews");
+  if (!box) return;
+  try {
+    if (!trafficCache || Date.now() - trafficAt > 120000) {
+      const xml = await (await fetch(
+        "https://resource.data.one.gov.hk/td/tc/specialtrafficnews.xml",
+        { signal: AbortSignal.timeout(10000) })).text();
+      const doc = new DOMParser().parseFromString(xml, "text/xml");
+      trafficCache = [...doc.querySelectorAll("message")].map(m => ({
+        text: (m.querySelector("ChinShort")?.textContent || "").trim(),
+        date: (m.querySelector("ReferenceDate")?.textContent || "").trim(),
+      })).filter(x => x.text);
+      trafficAt = Date.now();
+    }
+    if (view.name !== "home" || !$("#trafficNews")) return;
+    const list = trafficAll ? trafficCache : trafficCache.slice(0, 5);
+    $("#trafficNews").innerHTML = list.length
+      ? list.map(x => `<div class="newsRow"><span class="newsTime">${esc(x.date.replace(/^\S+\s+/, "").replace(/:\d{2}$/, ""))}</span><span>${esc(x.text)}</span></div>`).join("") +
+        (trafficCache.length > 5 && !trafficAll
+          ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${trafficCache.length} 條</div><span class="chev">›</span></button>` : "")
+      : `<p class="hint">暫時冇特別交通消息。</p>`;
+    const more = $("#trafficMore");
+    if (more) more.onclick = () => { trafficAll = true; loadTrafficNews(); };
+  } catch {
+    if ($("#trafficNews")) $("#trafficNews").innerHTML =
+      `<p class="hint">攞唔到交通消息。</p>`;
+  }
 }
 function renderFav() {
   $("#title").textContent = "收藏";
