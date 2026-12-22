@@ -325,7 +325,7 @@ function renderHome() {
     go({ name: "route", co: co || undefined, route, bound, svc, tab: "home", back: { name: "home" } });
   });
 }
-let trafficCache = null, trafficAt = 0, trafficAll = false, trafficTab = "全部";
+let trafficCache = null, trafficAt = 0, trafficAll = false, trafficTab = "全部", trafficBusy = false;
 const TRAFFIC_REGIONS = {
   "港島": /港島|中環|灣仔|銅鑼灣|北角|鰂魚涌|太古|筲箕灣|柴灣|香港仔|薄扶林|西營盤|上環|跑馬地|大坑|天后|炮台山|西灣河|杏花邨|小西灣|赤柱|淺水灣|黃竹坑|鴨脷洲|田灣|石澳|山頂|羅便臣道|般咸道|堅尼地道|告士打道|干諾道|夏慇道|東區走廊|英皇道|筲箕灣道|柴灣道|黃泥涌|司徒拔道|大潭道|香島道|南朗山道|香港仔隧道|西區海底隧道|東區海底隧道/,
   "九龍": /九龍|尖沙咀|油麻地|旺角|太子|深水埗|長沙灣|荔枝角|美孚|九龍塘|石硤尾|黃大仙|鑽石山|新蒲崗|九龍灣|牛頭角|觀塘|藍田|油塘|九龍城|土瓜灣|紅磡|何文田|佐敦|大角咀|啟德|彩虹|樂富|慈雲山|秀茂坪|順利|彌敦道|亞皆老街|窩打老道|太子道|界限街|長沙灣道|青山道|大埔道|龍翔道|觀塘道|啟德隧道|海底隧道|獅子山隧道|大老山隧道|將軍澳隧道|東九龍走廊|西九龍|勵業街|海濱道|上鄉道/,
@@ -401,7 +401,7 @@ async function loadTrafficNews(force) {
         (filtered.length > 5 && !trafficAll
           ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${filtered.length} 條</div><span class="chev">›</span></button>` : "")
       : `<p class="hint">暫時冇道路事故消息。</p>`) +
-      `<button id="trafficRefresh" aria-label="更新交通消息"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 8.5A8 8 0 0 0 5.6 5.6"/><polyline points="20 3.5 19.7 8.7 14.5 8.4"/><path d="M4.5 15.5A8 8 0 0 0 18.4 18.4"/><polyline points="4 20.5 4.3 15.3 9.5 15.6"/></svg></button>`;
+      `<button id="trafficRefresh" aria-label="更新交通消息"${trafficBusy ? ' class="spinning" disabled' : ""}><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 8.5A8 8 0 0 0 5.6 5.6"/><polyline points="20 3.5 19.7 8.7 14.5 8.4"/><path d="M4.5 15.5A8 8 0 0 0 18.4 18.4"/><polyline points="4 20.5 4.3 15.3 9.5 15.6"/></svg></button>`;
     document.querySelectorAll("[data-ttab]").forEach(b => b.onclick = () => {
       trafficTab = b.dataset.ttab; trafficAll = false; loadTrafficNews(); });
     const more = $("#trafficMore");
@@ -411,13 +411,13 @@ async function loadTrafficNews(force) {
       if (btn.disabled) return;
       btn.disabled = true;
       btn.classList.add("spinning");
+      trafficBusy = true;
       const t0 = Date.now();
-      await loadTrafficNews(true);
-      const wait = Math.max(0, 1200 - (Date.now() - t0));
-      setTimeout(() => {
-        const b = $("#trafficRefresh");
-        if (b) { b.disabled = false; b.classList.remove("spinning"); }
-      }, wait);
+      await Promise.all([loadTrafficNews(true),
+        new Promise(r => setTimeout(r, 1200))]);
+      trafficBusy = false;
+      const b = $("#trafficRefresh");
+      if (b) { b.disabled = false; b.classList.remove("spinning"); }
     };
   } catch {
     if ($("#trafficNews")) $("#trafficNews").innerHTML =
