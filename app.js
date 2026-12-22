@@ -326,23 +326,74 @@ function renderHome() {
   });
 }
 let trafficCache = null, trafficAt = 0, trafficAll = false;
-async function loadTrafficNews() {
+function trafficTitle(text) {
+  const cause = text.match(/因(交通意外|車輛故障|水管緊急維修|緊急路面維修|路面維修|火警)/);
+  const road = text.match(/(?:[，。]|封閉的)([^，。()（）]{2,20}?(?:道|街|公路|隧道|橋|路))/);
+  if (!cause || !road) return "";
+  const label = { "交通意外": "交通意外", "車輛故障": "壞車" }[cause[1]] || cause[1];
+  return `${label}：${road[1].trim()}`;
+}
+async function fetchLiveTraffic() {
+  const out = [];
+  try {
+    const xml = await (await fetch("https://www.td.gov.hk/tc/special_news/trafficnews.xml",
+      { signal: AbortSignal.timeout(10000) })).text();
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    const get = (m, t) => (m.querySelector(t)?.textContent || "").trim();
+    doc.querySelectorAll("message").forEach(m => {
+      const text = get(m, "CONTENT_CN");
+      if (!text) return;
+      out.push({ time: get(m, "ANNOUNCEMENT_DATE").slice(11, 16),
+        title: `${get(m, "INCIDENT_DETAIL_CN")}：${get(m, "LOCATION_CN")}` +
+          (get(m, "NEAR_LANDMARK_CN") ? "近" + get(m, "NEAR_LANDMARK_CN") : ""),
+        status: get(m, "INCIDENT_STATUS_CN"), text });
+    });
+  } catch { /* archive only */ }
+  try {
+    const xml = await (await fetch("https://resource.data.one.gov.hk/td/tc/specialtrafficnews.xml",
+      { signal: AbortSignal.timeout(10000) })).text();
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    const now = new Date().toTimeString().slice(0, 5);
+    doc.querySelectorAll("message").forEach(m => {
+      const text = (m.querySelector("ChinShort")?.textContent || "").trim();
+      if (!text || !/交通意外|車輛故障|封閉|解封|行車緩慢|交通繁忙|交通擠塞|改道|水管|緊急維修|恢復正常/.test(text) ||
+          /渡輪|高速鐵路|鐵路綫|列車|航線/.test(text)) return;
+      if (out.some(x => text.slice(0, 30) && x.text.includes(text.slice(0, 30)))) return;
+      out.push({ time: now, title: trafficTitle(text), status: "", text });
+    });
+  } catch { /* archive only */ }
+  return out;
+}
+async function loadTrafficNews(force) {
   const box = $("#trafficNews");
   if (!box) return;
   try {
-    if (!trafficCache || Date.now() - trafficAt > 120000) {
-      trafficCache = await fetchJSON("data/traffic.json?t=" + Date.now());
+    if (force || !trafficCache || Date.now() - trafficAt > 120000) {
+      const [archive, live] = await Promise.all([
+        fetchJSON("data/traffic.json?t=" + Date.now()).catch(() => []),
+        fetchLiveTraffic()]);
+      const seen = new Set();
+      trafficCache = [...live, ...archive].filter(x => {
+        const k = x.text.replace(/\s+/g, "");
+        if (seen.has(k)) return false;
+        seen.add(k); return true;
+      });
       trafficAt = Date.now();
     }
     if (view.name !== "home" || !$("#trafficNews")) return;
     const list = trafficAll ? trafficCache : trafficCache.slice(0, 5);
-    $("#trafficNews").innerHTML = list.length
+    $("#trafficNews").innerHTML = (list.length
       ? list.map(x => `<div class="newsRow"><div class="newsTitle">${esc(x.title || x.text.split(/[，。]/)[0])} (${esc(x.time)}${x.status ? " " + esc(x.status) : ""})</div><div class="newsText">${esc(x.text)}</div></div>`).join("") +
         (trafficCache.length > 5 && !trafficAll
           ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${trafficCache.length} 條</div><span class="chev">›</span></button>` : "")
-      : `<p class="hint">暫時冇道路事故消息。</p>`;
+      : `<p class="hint">暫時冇道路事故消息。</p>`) +
+      `<button id="trafficRefresh" aria-label="更新交通消息">↻</button>`;
     const more = $("#trafficMore");
     if (more) more.onclick = () => { trafficAll = true; loadTrafficNews(); };
+    $("#trafficRefresh").onclick = async e => {
+      e.currentTarget.classList.add("spinning");
+      await loadTrafficNews(true);
+    };
   } catch {
     if ($("#trafficNews")) $("#trafficNews").innerHTML =
       `<p class="hint">攞唔到交通消息。</p>`;
