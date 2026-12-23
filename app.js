@@ -1957,6 +1957,18 @@ function drawPlanJourney(idx, scrollTop) {
         if (bi >= 0 && ai > bi)
           pts = list.slice(bi, ai + 1).filter(x => isFinite(x.lat))
             .map(x => [+x.lat, +x.long]);
+        // Previous stop on the same route: grey dashed walk option.
+        if (bi > 0 && isFinite(list[bi - 1].lat)) {
+          const prev = { lat: +list[bi - 1].lat, lon: +list[bi - 1].long };
+          journeyLabel(layer, prev, list[bi - 1].name_tc || list[bi - 1].name || "", "#999");
+          const grey = { color: "#888", weight: 3, dashArray: "6 6", opacity: .8 };
+          const dash = draw([[from.lat, from.lon], [prev.lat, prev.lon]], grey);
+          footRoutePts(from, prev).then(p => {
+            if (seq !== journeySeq || planJourneyLayer !== layer) return;
+            if (dash) layer.removeLayer(dash);
+            draw(p, { ...grey, dashArray: "2 8", lineCap: "round" });
+          }).catch(() => { /* keep dashed */ });
+        }
       } catch { /* straight fallback below */ }
       draw(pts && pts.length > 1 ? pts : [[board.lat, board.lon], [alight.lat, alight.lon]],
         { color: CO_COLOR[coClass(r.co, r.route)], weight: 5, opacity: .9 });
