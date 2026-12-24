@@ -40,7 +40,7 @@ def main():
             text = (m.findtext("t:ChinShort", "", ns) or "").strip()
             if not text or not ROAD.search(text) or NONROAD.search(text): continue
             if any(text[:30] in x["text"] or x["text"][:30] in text for x in items): continue
-            cause = re.search(r"因(交通意外|車輛故障|水管緊急維修|緊急路面維修|路面維修|火警)", text)
+            cause = re.search(r"因(交通意外|車輛故障|水管緊急維修|緊急渠務工程|緊急路面維修|路面維修|火警)", text)
             road = re.search(r"(?:[，。]|封閉的)([^，。()（）]{2,20}?(?:道|街|公路|隧道|橋|路))", text)
             title = ""
             if cause and road:
