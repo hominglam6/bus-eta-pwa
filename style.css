@@ -1,6 +1,6 @@
 #updatedBar[hidden]{display:none}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{overflow-x:hidden;margin:0;padding:0;font-family:-apple-system,"Segoe UI","PingFang HK","Microsoft JhengHei",sans-serif;color:#1c2b33;background:#fff}
+html,body{overflow-x:clip;margin:0;padding:0;font-family:-apple-system,"Segoe UI","PingFang HK","Microsoft JhengHei",sans-serif;color:#1c2b33;background:#fff}
 button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 #topbar{position:sticky;top:0;z-index:1000;background:#d9232e;color:#fff;display:flex;align-items:center;min-height:56px;padding:env(safe-area-inset-top) 8px 0}
 #topbar h1{flex:1;text-align:center;font-size:21px;margin:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
