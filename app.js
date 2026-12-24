@@ -504,6 +504,28 @@ function renderSearch() {
 /* ---------- route detail ---------- */
 let map = null, mapKind = null, mapMarkers = [], routeLine = null, mapCollapsed = false, meMarker = null;
 let routeCache = {}, mapRouteKey = null, markerByStop = {};
+/* Official route geometry (TD FB_ROUTE_LINE via CSDI), generated into
+   data/lines/ buckets; fetched lazily per route page, straight
+   stop-to-stop line stays as fallback (incl. MTR feeder, which has no
+   published geometry). */
+let lineIndexPromise = null, lineBucketCache = {};
+async function routeGeometry(rKey) {
+  try {
+    if (!lineIndexPromise)
+      lineIndexPromise = fetchJSON("data/lines/index.json")
+        .then(j => j.routes || {}).catch(() => ({}));
+    const entry = (await lineIndexPromise)[rKey];
+    if (!entry) return null;
+    const [bucket, gkey] = entry;
+    if (!lineBucketCache[bucket])
+      lineBucketCache[bucket] = fetchJSON(
+        `data/lines/bucket-${String(bucket).padStart(2, "0")}.json`)
+        .catch(() => ({}));
+    const segments = (await lineBucketCache[bucket])[gkey];
+    return segments && segments.length
+      ? segments.map(x => decodePolyline(x, 5)) : null;
+  } catch { return null; }
+}
 let ctbStopCache = {};
 async function routeStopList(co, route, bound, svc, info) {
   if (co === "MTR")
@@ -738,9 +760,16 @@ function initMap(list, sel, rKey) {
   mapKind = "route"; mapRouteKey = rKey; meMarker = null; markerByStop = {};
   map = L.map("map", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+    maxZoom: 19, attribution: "© OpenStreetMap contributors｜路線線形：運輸署經 CSDI" }).addTo(map);
   const pts = list.filter(s => isFinite(s.lat) && isFinite(s.long)).map(s => [s.lat, s.long]);
   routeLine = L.polyline(pts, { color: "#d9232e", weight: 4 }).addTo(map);
+  routeGeometry(rKey).then(segments => {
+    if (!segments || !map || mapKind !== "route" || mapRouteKey !== rKey) return;
+    const line = L.featureGroup(segments.map(seg =>
+      L.polyline(seg, { color: "#d9232e", weight: 4 }))).addTo(map);
+    map.removeLayer(routeLine);
+    routeLine = line;
+  });
   mapMarkers = list.map(s => {
     if (!isFinite(s.lat)) return null;
     const m = L.circleMarker([s.lat, s.long], {

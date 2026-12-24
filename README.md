@@ -52,6 +52,7 @@
 - 城巴／嶼巴：路線目錄同 ETA 由 `rt.data.gov.hk` 開放 API 即時攞，目錄快取喺手機 24 小時
 - 車站編號（MK900 嗰類）同車資：九巴網站 `search.kmb.hk`，因為佢只有 HTTP、瀏覽器喺 HTTPS 頁面唔可以直接攞，所以預先生成咗 `data/stop-codes.json` 包喺檔案入面
 - 地圖：OpenStreetMap + Leaflet
+- 路線頁地圖線形：運輸署「巴士路線」（FB_ROUTE_LINE）經空間數據共享平台（CSDI Portal）發布嘅官方路線走向，預先生成 `data/lines/`（index＋16 個 bucket，入路線頁先載入對應 bucket）。數據由香港特別行政區政府及 CSDI Portal 提供，知識產權屬政府／有關機構所有。線形係政府公布嘅路線走向，唔係即時 GPS 軌跡，臨時改道未必即時反映；港鐵接駁巴士無公布線形，嗰啲路線地圖保留車站直線連接
 - 路線規劃：Transitous（`api.transitous.org`，社群營運嘅 MOTIS 服務）；地名搜尋：Photon（Komoot，`photon.komoot.io`）
 
 ## 現時限制（2026-12-17）
@@ -89,4 +90,6 @@ python3 tools/generate-seed.py
 | `data/mtr-bus.json` | 港鐵接駁巴士路線／車站種子檔 |
 | `tools/generate-seed.py` | 重新生成九巴種子檔 |
 | `tools/generate-mtr-seed.py` | 重新生成港鐵巴士種子檔 |
+| `data/lines/` | 官方路線線形（index＋bucket） |
+| `tools/generate-route-lines.py` | 重新生成路線線形（需 pyogrio、shapely、pyproj） |
 | `tools/test-eta.js` | ETA 計算測試（`node tools/test-eta.js`） |
