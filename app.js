@@ -45,7 +45,7 @@ const findRoute = (co, route, bound, svc) => allRoutes().find(r =>
   (r.co || "") === (co || "") && r.route === route && r.bound === bound &&
   String(r.service_type ?? r.svc) === String(svc));
 let favourites = JSON.parse(localStorage.getItem("favourites") || "[]");
-let recents = JSON.parse(localStorage.getItem("recents") || "[]");
+let recents = JSON.parse(localStorage.getItem("recents") || "[]").slice(0, 5);
 let view = { name: "home" };
 let pollFn = null, lastPoll = 0;
 

@@ -1,7 +1,7 @@
 /* App shell + seed cache. ETA/API responses are never cached.
    Shell files are network-first so updates show immediately;
    cache is only an offline fallback. */
-const CACHE = "bus-pwa-v110";
+const CACHE = "bus-pwa-v111";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "data/stop-codes.json", "data/mtr-bus.json", "data/ctb-fares.json", "data/ctb-nlb.json", "icons/icon-192.png", "icons/icon-512.png",
   "icons/icon-maskable-512.png"];
