@@ -486,7 +486,7 @@ function renderSearch() {
     const [co, route, bound, svc] = b.dataset.route.split("|");
     const r = findRoute(co || undefined, route, bound, svc);
     recents = [{ co: co || undefined, route, bound, svc, dest: r.dest_tc },
-      ...recents.filter(x => !((x.co || "") === co && x.route === route && x.bound === bound && x.svc === svc))].slice(0, 8);
+      ...recents.filter(x => !((x.co || "") === co && x.route === route && x.bound === bound && x.svc === svc))].slice(0, 5);
     localStorage.setItem("recents", JSON.stringify(recents));
     go({ name: "route", co: co || undefined, route, bound, svc, tab: "search", back: { name: "search" } });
   });
