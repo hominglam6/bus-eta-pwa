@@ -221,3 +221,4 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 
 .newsRow.alert .newsTitle{animation:alertPulse 2s ease-in-out infinite}
 @keyframes alertPulse{0%,100%{opacity:1}50%{opacity:.45}}
+.newsAgo{color:#78909c;font-size:14px;margin:2px 0}

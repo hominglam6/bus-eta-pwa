@@ -336,6 +336,13 @@ function trafficRegion(x) {
   for (const [r, re] of Object.entries(TRAFFIC_REGIONS)) if (re.test(t)) return r;
   return "";
 }
+function trafficAgo(x) {
+  if (!x.date || !x.time) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(x.date + "T" + x.time + ":00+08:00")) / 60000));
+  if (mins < 60) return mins + "分鐘前";
+  if (mins < 1440) return Math.floor(mins / 60) + "小時前";
+  return Math.floor(mins / 1440) + "日前";
+}
 function trafficTitle(text) {
   const cause = text.match(/因(交通意外|車輛故障|水管緊急維修|緊急路面維修|路面維修|火警)/);
   const road = text.match(/(?:[，。]|封閉的)([^，。()（）]{2,20}?(?:道|街|公路|隧道|橋|路))/);
@@ -399,7 +406,7 @@ async function loadTrafficNews(force) {
     const tabs = ["全部", "港島", "九龍", "新界"].map(r =>
       `<button class="trafficTab${trafficTab === r ? " on" : ""}" data-ttab="${r}">${r}</button>`).join("");
     $("#trafficNews").innerHTML = `<div class="trafficTabs">${tabs}</div>` + (list.length
-      ? list.map(x => `<div class="newsRow${!x.old && !/解封|恢復正常|完結/.test(x.text + (x.status || "")) ? " alert" : ""}"><div class="newsTitle">${esc(x.title || x.text.split(/[，。]/)[0])} ${x.old ? `(${esc(x.time)}) (${/解封|恢復正常/.test(x.text) ? "已解封" : "已完結"})` : x.time ? `(${esc(x.time)}${x.status ? " " + esc(x.status) : ""})` : /解封|恢復正常/.test(x.text) ? "(已解封)" : "(生效中)"}</div><div class="newsText">${esc(x.text)}</div></div>`).join("") +
+      ? list.map(x => `<div class="newsRow${!x.old && !/解封|恢復正常|完結/.test(x.text + (x.status || "")) ? " alert" : ""}"><div class="newsTitle">${esc(x.title || x.text.split(/[，。]/)[0])} ${x.old ? `(${esc(x.time)}) (${/解封|恢復正常/.test(x.text) ? "已解封" : "已完結"})` : x.time ? `(${esc(x.time)}${x.status ? " " + esc(x.status) : ""})` : /解封|恢復正常/.test(x.text) ? "(已解封)" : "(生效中)"}</div>${trafficAgo(x) ? `<div class="newsAgo">${trafficAgo(x)}</div>` : ""}<div class="newsText">${esc(x.text)}</div></div>`).join("") +
         (filtered.length > 5 && !trafficAll
           ? `<button class="row" id="trafficMore"><div class="dest">睇晒全部 ${filtered.length} 條</div><span class="chev">›</span></button>` : "")
       : `<p class="hint">暫時冇道路事故消息。</p>`) +
