@@ -1753,7 +1753,7 @@ function itinFareText(it) {
 function planResultsHTML() {
   if (planState.error) return `<p class="hint">${esc(planState.error)}</p>`;
   if (!planState.results) return "";
-  return (planState.note ? `<p class="hint">${esc(planState.note)}</p>` : "") +
+  return `<p style="color:#d9232e;font-weight:800;font-size:17px;padding:10px 14px 0;margin:0">時間只係估算，可能差好遠。出發前請撳入路線睇即時到站時間。</p>` + (planState.note ? `<p class="hint">${esc(planState.note)}</p>` : "") +
     planState.results.map((r, idx) => r.kind === "direct" ? directCardHTML(r, idx)
       : planCardHTML(idx,
         `<span class="planDur">${Math.round(r.it.duration / 60)} 分鐘</span>
