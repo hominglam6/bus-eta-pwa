@@ -734,6 +734,145 @@ function addLocateBtn(wrapSel) {
   };
   wrap.appendChild(b);
 }
+/* ---------- JTI journey-time dots (路況) on every map ----------
+   TD Journey Time Indicators: Journeytimev2.xml (CORS *), updated
+   every 2 min. XML carries only codes, so location names/coords
+   (HK1980 in the dataspec, converted to WGS84) and destination
+   names are hardcoded from the DATA.GOV.HK JTIS dataspec (tc).
+   Dots sit in their own pane below stop markers; colour is the
+   worst (reddest) destination at that location. Default on,
+   toggle remembered per phone. Silent on fetch failure. */
+const JTI_LOC = {
+  H1: ["告士打道東行近稅務大樓", 22.279312, 114.172102],
+  H2: ["堅拿道天橋北行近香港仔隧道出口", 22.271588, 114.180185],
+  H3: ["東區走廊西行近城市花園", 22.292019, 114.193870],
+  H4: ["黃泥涌道北行近皇后大道東", 22.274820, 114.179480],
+  H5: ["興發街北行近維多利亞公園", 22.283130, 114.191170],
+  H6: ["淺水灣道北行近香島道", 22.236780, 114.190800],
+  H7: ["黃竹坑道北行近香港鄉村俱樂部", 22.245780, 114.178420],
+  H8: ["黃竹坑道東行近香港仔運動場", 22.250500, 114.171080],
+  H9: ["鴨脷洲橋道北行近黃竹坑道", 22.246130, 114.160170],
+  H11: ["東區走廊西行近鯉景灣", 22.285236, 114.221347],
+  K01: ["渡船街南行近富榮花園", 22.315045, 114.166786],
+  K02: ["加士居道東行近香港理工大學", 22.305896, 114.178475],
+  K03: ["窩打老道南行近九龍醫院", 22.324182, 114.178378],
+  K04: ["公主道南行近愛民邨", 22.313311, 114.176932],
+  K05: ["啟福道北行近油站", 22.319903, 114.206732],
+  K06: ["漆咸道北南行近佛光街遊樂場", 22.309177, 114.184084],
+  K07: ["西九龍公路西行近港鐵南昌站", 22.327028, 114.152549],
+  K08: ["啟祥道西行近九龍灣消防總局", 22.325127, 114.205410],
+  N01: ["洪天路南行近洪志路", 22.435550, 114.000730],
+  N02: ["朗天路南行近柏麗豪園", 22.440490, 114.016140],
+  N03: ["元朗公路東行近十八鄉交匯處", 22.434100, 114.030926],
+  N05: ["大埔公路東行近廣福邨", 22.446220, 114.174780],
+  N06: ["青沙公路西行近城門河道", 22.376910, 114.177960],
+  N07: ["福民路北行近普通道", 22.383504, 114.271400],
+  N08: ["寶順路南行近頌明苑", 22.319046, 114.262658],
+  N09: ["環保大道西行近香港單車館", 22.314100, 114.262680],
+  N10: ["寶康路南行近九巴將軍澳車廠", 22.316100, 114.257980],
+  N11: ["寶邑路西行近調景嶺體育館", 22.305890, 114.256790],
+  N12: ["寶順路南行近調景嶺體育館", 22.306750, 114.255840],
+  N13: ["翠嶺路東行近調景嶺體育館", 22.305540, 114.254980],
+  SJ1: ["大埔公路南行近沙田馬場", 22.404797, 114.207348],
+  SJ2: ["大老山隧道公路南行近石門", 22.389758, 114.210594],
+  SJ3: ["吐露港公路南行近科學園", 22.426976, 114.206973],
+  SJ4: ["新田公路南行近錦綉花園", 22.464107, 114.053710],
+  SJ5: ["屯門公路南行近井財街", 22.401076, 113.977227],
+};
+const JTI_DEST = {
+  CH: "紅磡海底隧道", EH: "東區海底隧道", WH: "西區海底隧道",
+  ABT: "灣仔經香港仔隧道", WNCG: "灣仔經黃泥涌峽道", PFL: "中區經薄扶林道",
+  ACTT: "機場經三號幹線", TMCLK: "機場經屯門赤鱲角隧道", ATL: "機場經大欖隧道",
+  ATSCA: "機場經八號幹線", SSCPR: "上水經青山公路", SSYLH: "上水經九號幹線",
+  LRT: "九龍（中）經獅子山隧道", SMT: "荃灣經城門隧道", TCT: "九龍（東）經大老山隧道",
+  TKTL: "汀九經大欖隧道", TKTM: "汀九經屯門公路", TLH: "沙田經吐露港公路",
+  TPR: "沙田經大埔公路", KTPR: "九龍經大埔公路", TSCA: "九龍（西）經八號幹線",
+  TWCP: "荃灣（西）經青山公路", TWTM: "荃灣（西）經屯門公路",
+  CWBR: "九龍經清水灣道", MOS: "九龍經二號幹線",
+  TKOLTT: "九龍經將軍澳藍田隧道", TKOT: "九龍經將軍澳隧道",
+};
+const JTI_COLOUR = { 1: "#d9232e", 2: "#f2a900", 3: "#2e9e5b" };
+let jtiOn = localStorage.getItem("jtiOn") !== "0";
+let jtiCache = { at: 0, rows: null, promise: null };
+function loadJti() {
+  if (jtiCache.rows && Date.now() - jtiCache.at < 120000)
+    return Promise.resolve(jtiCache.rows);
+  if (jtiCache.promise) return jtiCache.promise;
+  jtiCache.promise = fetch("https://resource.data.one.gov.hk/td/jss/Journeytimev2.xml",
+      { signal: AbortSignal.timeout(10000) })
+    .then(r => r.text())
+    .then(xml => {
+      const doc = new DOMParser().parseFromString(xml, "text/xml");
+      const rows = [];
+      for (const e of doc.querySelectorAll("jtis_journey_time")) {
+        const get = tag => e.querySelector(tag)?.textContent.trim() || "";
+        const loc = get("LOCATION_ID"), type = +get("JOURNEY_TYPE");
+        const data = +get("JOURNEY_DATA"), colour = +get("COLOUR_ID");
+        if (!JTI_LOC[loc]) continue;
+        if (type === 1 && data >= 0 && JTI_COLOUR[colour])
+          rows.push({ loc, dest: get("DESTINATION_ID"), mins: data,
+            colour, at: get("CAPTURE_DATE") });
+        else if (type === 2 && (data === 1 || data === 3))
+          rows.push({ loc, dest: get("DESTINATION_ID"), mins: null,
+            note: data === 1 ? "交通擠塞" : "隧道封閉", colour: 1,
+            at: get("CAPTURE_DATE") });
+      }
+      jtiCache = { at: Date.now(), rows, promise: null };
+      return rows;
+    })
+    .catch(() => { jtiCache.promise = null; return jtiCache.rows || []; });
+  return jtiCache.promise;
+}
+function addJtiLayer(m, wrapSel) {
+  if (!m || !window.L) return;
+  if (!m.getPane("jtiPane")) m.createPane("jtiPane").style.zIndex = 350;
+  const layer = L.layerGroup().addTo(m);
+  const wrap = document.querySelector(wrapSel);
+  let btn = null;
+  const paintBtn = () => {
+    if (!btn) return;
+    btn.classList.toggle("off", !jtiOn);
+    btn.setAttribute("aria-pressed", jtiOn ? "true" : "false");
+  };
+  const render = () => {
+    layer.clearLayers();
+    if (!jtiOn) return;
+    loadJti().then(rows => {
+      if (!jtiOn || !m.getContainer()?.isConnected) return;
+      const byLoc = new Map();
+      for (const r of rows) {
+        if (!byLoc.has(r.loc)) byLoc.set(r.loc, []);
+        byLoc.get(r.loc).push(r);
+      }
+      for (const [loc, list] of byLoc) {
+        const [name, lat, lon] = JTI_LOC[loc];
+        const worst = Math.min(...list.map(r => r.colour));
+        const at = (list[0].at || "").slice(11, 16);
+        const html = `<div class="jtiPopup"><b>${esc(name)}</b>` +
+          list.map(r => `<div><span class="jtiDot" style="background:${JTI_COLOUR[r.colour]}"></span>` +
+            `${esc(JTI_DEST[r.dest] || r.dest)}：${r.mins != null ? r.mins + " 分鐘" : esc(r.note)}</div>`).join("") +
+          (at ? `<div class="jtiAt">行車時間更新於 ${esc(at)}</div>` : "") + `</div>`;
+        L.circleMarker([lat, lon], { pane: "jtiPane", radius: 7, weight: 2, bubblingMouseEvents: false,
+          color: "#fff", fillColor: JTI_COLOUR[worst], fillOpacity: 0.9 })
+          .bindPopup(html).addTo(layer);
+      }
+    }).catch(() => {});
+  };
+  if (wrap) {
+    wrap.querySelector(".jtiBtn")?.remove();
+    btn = document.createElement("button");
+    btn.className = "jtiBtn"; btn.textContent = "路況";
+    btn.title = "行車時間顯示器"; btn.setAttribute("aria-label", "顯示或隱藏路況");
+    btn.onclick = () => {
+      jtiOn = !jtiOn;
+      try { localStorage.setItem("jtiOn", jtiOn ? "1" : "0"); } catch {}
+      paintBtn(); render();
+    };
+    wrap.appendChild(btn);
+    paintBtn();
+  }
+  render();
+}
 let savedZoom = null;
 function initMap(list, sel, rKey) {
   const byStop = Object.fromEntries(list.map(s => [s.stop, s]));
@@ -760,7 +899,7 @@ function initMap(list, sel, rKey) {
   mapKind = "route"; mapRouteKey = rKey; meMarker = null; markerByStop = {};
   map = L.map("map", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "© OpenStreetMap contributors｜路線線形：運輸署經 CSDI" }).addTo(map);
+    maxZoom: 19, attribution: "© OpenStreetMap contributors｜路線線形：運輸署經 CSDI｜行車時間：運輸署經 DATA.GOV.HK" }).addTo(map);
   const pts = list.filter(s => isFinite(s.lat) && isFinite(s.long)).map(s => [s.lat, s.long]);
   routeLine = L.polyline(pts, { color: "#d9232e", weight: 4 }).addTo(map);
   routeGeometry(rKey).then(segments => {
@@ -787,6 +926,7 @@ function initMap(list, sel, rKey) {
   $("#fitBtn").onclick = () => map.fitBounds(routeLine.getBounds(), { padding: [20, 20] });
   $("#centreBtn").onclick = () => { if (selItem) map.panTo([selItem.lat, selItem.long], { animate: true }); };
   addLocateBtn(".mapWrap");
+  addJtiLayer(map, ".mapWrap");
   maybeStartLiveLocation();
 }
 
@@ -1013,7 +1153,7 @@ function initNearMap() {
   mapKind = "near"; meMarker = null; nearMarkerLayers = []; liveLine = null;
   map = L.map("nearMap", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+    maxZoom: 19, attribution: "© OpenStreetMap contributors｜行車時間：運輸署經 DATA.GOV.HK" }).addTo(map);
   const me = [userPos.lat, userPos.lon];
   meMarker = L.marker(me, { icon: meIcon(), interactive: false }).addTo(map)
     .bindTooltip("你", { permanent: true, direction: "top", interactive: false, className: "meLabel", offset: [0, -10] }).openTooltip();
@@ -1032,6 +1172,7 @@ function initNearMap() {
   else map.setView(me, 17); // centre on user, stops around
   map.on("moveend zoomend", () => { nearMapView = { center: map.getCenter(), zoom: map.getZoom() }; });
   addLocateBtn(".mapWrap");
+  addJtiLayer(map, ".mapWrap");
   startHeading(); // nearby: position fixed on entry/refresh, no auto-update
 }
 async function renderStopList(container, sel) {
@@ -1329,7 +1470,8 @@ function initPlanMap() {
   planMarkers = {};
   planMap = L.map("planMap", { attributionControl: true });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(planMap);
+    maxZoom: 19, attribution: "© OpenStreetMap contributors｜行車時間：運輸署經 DATA.GOV.HK" }).addTo(planMap);
+  addJtiLayer(planMap, ".mapWrap");
   const pts = [];
   for (const which of ["from", "to"]) {
     const p = planState[which]; if (!p) continue;
