@@ -344,8 +344,8 @@ function trafficAgo(x) {
   return Math.floor(mins / 1440) + "日前";
 }
 function trafficTitle(text) {
-  const cause = text.match(/因(交通意外|車輛故障|水管緊急維修|緊急渠務工程|緊急路面維修|路面維修|火警)/);
-  const road = text.match(/(?:[，。]|封閉的)([^，。()（）]{2,20}?(?:道|街|公路|隧道|橋|路))/);
+  const cause = text.match(/因(交通意外|車輛故障|水管爆裂|水管緊急維修|緊急渠務工程|緊急路面維修|路面維修|火警)/);
+  const road = text.match(/(?:[，。]|封閉的)([^，。()（）]{2,20}?(?:道西|道東|道南|道北|道|街|公路|隧道|橋|路|徑))/);
   if (!cause || !road) return "";
   const label = { "交通意外": "交通意外", "車輛故障": "壞車" }[cause[1]] || cause[1];
   return `${label}：${road[1].trim()}`;
