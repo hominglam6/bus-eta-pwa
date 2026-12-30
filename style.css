@@ -228,3 +228,4 @@ button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
 .newsRow.alert .newsTitle{animation:alertPulse 2s ease-in-out infinite}
 @keyframes alertPulse{0%,100%{opacity:1}50%{opacity:.45}}
 .newsAgo{color:#78909c;font-size:14px;margin:2px 0}
+.healthWarn{background:#fff8e1;border:1px solid #f9a825;color:#5d4037;margin:12px 14px 0;padding:12px 14px;border-radius:10px;font-size:16.5px;line-height:1.55;font-weight:600}

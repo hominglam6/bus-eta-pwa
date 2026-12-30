@@ -304,10 +304,52 @@ async function pollFavs() {
     try { cell.innerHTML = bigMinsHTML(await routeEta(f.stop, f.route, f.bound, f.svc, f.co)); } catch {}
   }));
 }
+/* ---------- service health warning (home) ----------
+   Lightweight real API calls (HTTP 200 = up), 5s timeout, parallel,
+   cached 5 min in memory; never blocks home render. Same endpoints
+   the app already uses, generic queries only, no user data. */
+let healthCache = null, healthPromise = null;
+const HEALTH_CHECKS = [
+  { msg: "地名搜尋暫時用唔到，規劃請用地圖撳位",
+    url: "https://photon.komoot.io/api/?limit=1&lang=default" +
+      "&bbox=113.8,22.15,114.45,22.6&q=" + encodeURIComponent("香港") },
+  { msg: "轉車規劃暫時用唔到",
+    url: "https://api.transitous.org/api/v1/plan?fromPlace=22.3193,114.1694" +
+      "&toPlace=22.2819,114.1588&numItineraries=1&transitModes=BUS" },
+  { msg: "交通消息暫時更新唔到",
+    url: "https://resource.data.one.gov.hk/td/tc/specialtrafficnews.xml" },
+  { msg: "即時到站暫時用唔到",
+    url: API + "/eta/18492910339410B1/1A/1" }, // any valid stop; empty data still 200
+];
+async function checkHealth() {
+  const results = await Promise.all(HEALTH_CHECKS.map(async c => {
+    try {
+      const r = await fetch(c.url, { signal: AbortSignal.timeout(5000) });
+      try { r.body?.cancel(); } catch {}
+      return r.ok ? "" : c.msg;
+    } catch { return c.msg; }
+  }));
+  return results.filter(Boolean);
+}
+function loadHealth() {
+  const show = fails => {
+    const box = $("#healthWarn");
+    if (!box || view.name !== "home") return;
+    box.innerHTML = fails.length
+      ? `<div class="healthWarn">${fails.map(esc).join("<br>")}</div>` : "";
+  };
+  if (healthCache && Date.now() - healthCache.at < 5 * 60e3) {
+    show(healthCache.fails); return;
+  }
+  if (!healthPromise) healthPromise = checkHealth()
+    .then(fails => { healthCache = { at: Date.now(), fails }; return fails; })
+    .finally(() => healthPromise = null);
+  healthPromise.then(show);
+}
 function renderHome() {
   $("#title").textContent = "超九巴";
   const el = $("#view");
-  let h = "";
+  let h = `<div id="healthWarn"></div>`;
   if (!recents.length)
     h += `<p class="hint">去「搜尋」搵路線，或者「鄰近」睇附近車站。</p>`;
   if (recents.length) {
@@ -319,6 +361,7 @@ function renderHome() {
   }
   h += `<div class="sectionTitle">交通消息</div><div id="trafficNews"><p class="hint">載入中…</p></div>`;
   el.innerHTML = h;
+  loadHealth();
   loadTrafficNews();
   el.querySelectorAll("[data-recent]").forEach(b => b.onclick = () => {
     const [co, route, bound, svc] = b.dataset.recent.split("|");
